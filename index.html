@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ajedrez del Papi Jhohan</title>
+    <meta name="description" content="Juega ajedrez online con tus amigos - Ajedrez del Papi Jhohan">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♚</text></svg>">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=Playfair+Display:wght@400;700;900&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- ============ PARTICLES BACKGROUND ============ -->
+    <div id="particles-bg"></div>
+
+    <!-- Sound Toggle Button -->
+    <button id="sound-toggle-btn" class="sound-btn" title="Activar/Desactivar Sonido">
+        <span id="sound-icon">🔊</span>
+    </button>
+
+    <!-- ============ MENU SCREEN ============ -->
+    <div id="menu-screen" class="screen active">
+        <div class="menu-container">
+            <div class="crown-icon">♛</div>
+            <h1 class="main-title">
+                <span class="title-line">BIENBENIDOS AL</span>
+                <span class="title-line accent">AJEDRES</span>
+                <span class="title-line">DEL PAPI JHOHAN</span>
+            </h1>
+            <div class="title-divider">
+                <span class="divider-piece">♜</span>
+                <span class="divider-line"></span>
+                <span class="divider-piece">♞</span>
+                <span class="divider-line"></span>
+                <span class="divider-piece">♝</span>
+            </div>
+            <div class="menu-buttons">
+                <button id="create-room-btn" class="menu-btn primary">
+                    <span class="btn-icon">⚔</span>
+                    <span class="btn-text">
+                        <span class="btn-title">Crear Sala</span>
+                        <span class="btn-subtitle">Genera un código o enlace para tu amigo</span>
+                    </span>
+                </button>
+                <button id="join-room-btn" class="menu-btn secondary">
+                    <span class="btn-icon">🤝</span>
+                    <span class="btn-text">
+                        <span class="btn-title">Unirse a Sala</span>
+                        <span class="btn-subtitle">Ingresa el código de tu amigo</span>
+                    </span>
+                </button>
+                <button id="local-room-btn" class="menu-btn tertiary">
+                    <span class="btn-icon">♟</span>
+                    <span class="btn-text">
+                        <span class="btn-title">Jugar en Este Dispositivo</span>
+                        <span class="btn-subtitle">2 Jugadores en la misma pantalla / Práctica</span>
+                    </span>
+                </button>
+            </div>
+            <div class="menu-footer">
+                <p>⚡ Sin límite de tiempo · Sin advertencias de jaque · Ganas matando al Rey ⚡</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ CREATE ROOM SCREEN ============ -->
+    <div id="create-room-screen" class="screen">
+        <div class="room-container">
+            <button class="back-btn" id="back-btn-create">
+                <span>←</span> Volver
+            </button>
+            <div class="room-card">
+                <h2>Tu Código de Sala</h2>
+                <div id="room-code-display" class="room-code">------</div>
+                <div class="code-actions">
+                    <button id="copy-code-btn" class="copy-btn">
+                        <span class="copy-icon">📋</span>
+                        <span class="copy-text">Copiar Código</span>
+                    </button>
+                    <button id="copy-link-btn" class="copy-btn link-btn">
+                        <span class="copy-icon">🔗</span>
+                        <span class="copy-text">Copiar Enlace Directo</span>
+                    </button>
+                </div>
+                <div class="waiting-section">
+                    <div class="spinner">
+                        <div class="spinner-piece">♛</div>
+                    </div>
+                    <p class="waiting-text">Esperando al oponente...</p>
+                    <p class="waiting-hint">Comparte el código con tu amigo para que se una</p>
+                </div>
+            </div>
+            <div id="connection-error-create" class="error-message hidden"></div>
+        </div>
+    </div>
+
+    <!-- ============ JOIN ROOM SCREEN ============ -->
+    <div id="join-room-screen" class="screen">
+        <div class="room-container">
+            <button class="back-btn" id="back-btn-join">
+                <span>←</span> Volver
+            </button>
+            <div class="room-card">
+                <h2>Unirse a Sala</h2>
+                <p class="join-hint">Ingresa el código que te compartió tu amigo</p>
+                <div class="join-input-group">
+                    <input type="text" id="join-code-input" class="code-input" placeholder="CÓDIGO" maxlength="6" autocomplete="off" spellcheck="false">
+                </div>
+                <button id="join-submit-btn" class="menu-btn primary join-btn">
+                    <span class="btn-icon">🎮</span>
+                    <span class="btn-text">
+                        <span class="btn-title">Unirse a la Partida</span>
+                    </span>
+                </button>
+                <div id="join-loading" class="hidden">
+                    <div class="spinner">
+                        <div class="spinner-piece">♛</div>
+                    </div>
+                    <p class="waiting-text">Conectando...</p>
+                </div>
+            </div>
+            <div id="connection-error-join" class="error-message hidden"></div>
+        </div>
+    </div>
+
+    <!-- ============ GAME SCREEN ============ -->
+    <div id="game-screen" class="screen">
+        <div class="game-layout">
+            <!-- Top Player Info (Opponent) -->
+            <div class="player-bar opponent-bar">
+                <div class="player-info">
+                    <div class="player-avatar opponent-avatar">♚</div>
+                    <div class="player-details">
+                        <span class="player-name" id="opponent-name">Oponente</span>
+                        <span class="player-color" id="opponent-color"></span>
+                    </div>
+                </div>
+                <div id="opponent-captured" class="captured-pieces"></div>
+            </div>
+
+            <!-- Chess Board -->
+            <div class="board-wrapper">
+                <div class="board-container">
+                    <div id="chess-board" class="chess-board"></div>
+                </div>
+            </div>
+
+            <!-- Bottom Player Info (You) -->
+            <div class="player-bar player-bar-bottom">
+                <div class="player-info">
+                    <div class="player-avatar player-avatar-you">♔</div>
+                    <div class="player-details">
+                        <span class="player-name" id="player-name">Tú</span>
+                        <span class="player-color" id="player-color"></span>
+                    </div>
+                </div>
+                <div id="player-captured" class="captured-pieces"></div>
+            </div>
+
+            <!-- Side Panel -->
+            <div class="side-panel">
+                <div id="turn-indicator" class="turn-indicator">
+                    <div class="turn-dot"></div>
+                    <span class="turn-text">Tu turno</span>
+                </div>
+                <div class="move-history">
+                    <h3 class="history-title">♟ Movimientos</h3>
+                    <div id="moves-list" class="moves-list"></div>
+                </div>
+                <button id="resign-btn" class="resign-btn">🏳 Rendirse</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ PROMOTION MODAL ============ -->
+    <div id="promotion-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content promotion-content">
+            <h3>Promocionar Peón</h3>
+            <p>Elige la pieza para la promoción</p>
+            <div class="promotion-options" id="promotion-options"></div>
+        </div>
+    </div>
+
+    <!-- ============ GAME OVER MODAL ============ -->
+    <div id="game-over-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content game-over-content">
+            <div id="game-over-icon" class="game-over-icon">👑</div>
+            <h2 id="game-over-title">¡Juego Terminado!</h2>
+            <p id="game-over-message" class="game-over-msg"></p>
+            <button id="back-to-menu-btn" class="menu-btn primary">
+                <span class="btn-icon">🏠</span>
+                <span class="btn-text">
+                    <span class="btn-title">Volver al Menú</span>
+                </span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ============ DISCONNECT MODAL ============ -->
+    <div id="disconnect-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content">
+            <div class="game-over-icon">🔌</div>
+            <h2>Oponente Desconectado</h2>
+            <p>Tu oponente se ha desconectado de la partida.</p>
+            <button id="disconnect-menu-btn" class="menu-btn primary">
+                <span class="btn-icon">🏠</span>
+                <span class="btn-text">
+                    <span class="btn-title">Volver al Menú</span>
+                </span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ============ NOTIFICATION TOAST ============ -->
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="pieces.js"></script>
+    <script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,1355 @@
+/* ===================================================
+   AJEDREZ DEL PAPI JHOHAN - GAME ENGINE, UI & MULTIPLAYER
+   =================================================== */
+
+// ==================== PIECE SYMBOLS ====================
+const PIECE_SYMBOLS = {
+    white: { K: '♔', Q: '♕', R: '♖', B: '♗', N: '♘', P: '♙' },
+    black: { K: '♚', Q: '♛', R: '♜', B: '♝', N: '♞', P: '♟' }
+};
+
+const PIECE_VALUES = { P: 1, N: 3, B: 3, R: 5, Q: 9, K: 0 };
+const COL_NAMES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+const PIECE_NAMES = { K: 'R', Q: 'D', R: 'T', B: 'A', N: 'C', P: '' };
+
+// ==================== CHESS ENGINE ====================
+class ChessEngine {
+    constructor() {
+        this.reset();
+    }
+
+    reset() {
+        this.board = this.createInitialBoard();
+        this.currentTurn = 'white';
+        this.moveHistory = [];
+        this.capturedPieces = { white: [], black: [] };
+        this.castlingRights = {
+            whiteKingSide: true,
+            whiteQueenSide: true,
+            blackKingSide: true,
+            blackQueenSide: true
+        };
+        this.enPassantTarget = null;
+        this.gameOver = false;
+        this.winner = null;
+    }
+
+    createInitialBoard() {
+        const board = Array.from({ length: 8 }, () => Array(8).fill(null));
+        const backRow = ['R', 'N', 'B', 'Q', 'K', 'B', 'N', 'R'];
+
+        for (let c = 0; c < 8; c++) {
+            board[0][c] = { type: backRow[c], color: 'black' };
+            board[1][c] = { type: 'P', color: 'black' };
+            board[6][c] = { type: 'P', color: 'white' };
+            board[7][c] = { type: backRow[c], color: 'white' };
+        }
+
+        return board;
+    }
+
+    getPiece(row, col) {
+        if (row < 0 || row > 7 || col < 0 || col > 7) return null;
+        return this.board[row][col];
+    }
+
+    isValid(row, col) {
+        return row >= 0 && row <= 7 && col >= 0 && col <= 7;
+    }
+
+    getValidMoves(row, col) {
+        const piece = this.getPiece(row, col);
+        if (!piece) return [];
+
+        switch (piece.type) {
+            case 'P': return this.getPawnMoves(row, col, piece.color);
+            case 'R': return this.getRookMoves(row, col, piece.color);
+            case 'N': return this.getKnightMoves(row, col, piece.color);
+            case 'B': return this.getBishopMoves(row, col, piece.color);
+            case 'Q': return this.getQueenMoves(row, col, piece.color);
+            case 'K': return this.getKingMoves(row, col, piece.color);
+            default: return [];
+        }
+    }
+
+    getPawnMoves(row, col, color) {
+        const moves = [];
+        const dir = color === 'white' ? -1 : 1;
+        const startRow = color === 'white' ? 6 : 1;
+
+        // Forward one
+        const f1r = row + dir;
+        if (this.isValid(f1r, col) && !this.board[f1r][col]) {
+            moves.push({ row: f1r, col });
+
+            // Forward two from start
+            const f2r = row + 2 * dir;
+            if (row === startRow && !this.board[f2r][col]) {
+                moves.push({ row: f2r, col });
+            }
+        }
+
+        // Diagonal captures
+        for (const dc of [-1, 1]) {
+            const nr = row + dir;
+            const nc = col + dc;
+            if (!this.isValid(nr, nc)) continue;
+
+            const target = this.board[nr][nc];
+            if (target && target.color !== color) {
+                moves.push({ row: nr, col: nc });
+            }
+
+            // En passant
+            if (this.enPassantTarget &&
+                this.enPassantTarget.row === nr &&
+                this.enPassantTarget.col === nc) {
+                moves.push({ row: nr, col: nc, enPassant: true });
+            }
+        }
+
+        return moves;
+    }
+
+    getSlidingMoves(row, col, color, directions) {
+        const moves = [];
+        for (const [dr, dc] of directions) {
+            let r = row + dr;
+            let c = col + dc;
+            while (this.isValid(r, c)) {
+                const target = this.board[r][c];
+                if (!target) {
+                    moves.push({ row: r, col: c });
+                } else {
+                    if (target.color !== color) {
+                        moves.push({ row: r, col: c });
+                    }
+                    break;
+                }
+                r += dr;
+                c += dc;
+            }
+        }
+        return moves;
+    }
+
+    getRookMoves(row, col, color) {
+        return this.getSlidingMoves(row, col, color, [[0, 1], [0, -1], [1, 0], [-1, 0]]);
+    }
+
+    getBishopMoves(row, col, color) {
+        return this.getSlidingMoves(row, col, color, [[1, 1], [1, -1], [-1, 1], [-1, -1]]);
+    }
+
+    getQueenMoves(row, col, color) {
+        return this.getSlidingMoves(row, col, color, [
+            [0, 1], [0, -1], [1, 0], [-1, 0],
+            [1, 1], [1, -1], [-1, 1], [-1, -1]
+        ]);
+    }
+
+    getKnightMoves(row, col, color) {
+        const moves = [];
+        const offsets = [[-2, -1], [-2, 1], [-1, -2], [-1, 2],
+                         [1, -2], [1, 2], [2, -1], [2, 1]];
+        for (const [dr, dc] of offsets) {
+            const r = row + dr;
+            const c = col + dc;
+            if (this.isValid(r, c)) {
+                const target = this.board[r][c];
+                if (!target || target.color !== color) {
+                    moves.push({ row: r, col: c });
+                }
+            }
+        }
+        return moves;
+    }
+
+    getKingMoves(row, col, color) {
+        const moves = [];
+
+        // Normal king moves
+        for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+                if (dr === 0 && dc === 0) continue;
+                const r = row + dr;
+                const c = col + dc;
+                if (this.isValid(r, c)) {
+                    const target = this.board[r][c];
+                    if (!target || target.color !== color) {
+                        moves.push({ row: r, col: c });
+                    }
+                }
+            }
+        }
+
+        // Castling (no check validation as per game rules)
+        const prefix = color === 'white' ? 'white' : 'black';
+        const kingRow = color === 'white' ? 7 : 0;
+
+        // Verify king is on expected square
+        if (row === kingRow && col === 4) {
+            // King side
+            if (this.castlingRights[prefix + 'KingSide']) {
+                const rook = this.board[kingRow][7];
+                if (rook && rook.type === 'R' && rook.color === color &&
+                    !this.board[kingRow][5] && !this.board[kingRow][6]) {
+                    moves.push({ row: kingRow, col: 6, castling: 'kingSide' });
+                }
+            }
+            // Queen side
+            if (this.castlingRights[prefix + 'QueenSide']) {
+                const rook = this.board[kingRow][0];
+                if (rook && rook.type === 'R' && rook.color === color &&
+                    !this.board[kingRow][1] && !this.board[kingRow][2] && !this.board[kingRow][3]) {
+                    moves.push({ row: kingRow, col: 2, castling: 'queenSide' });
+                }
+            }
+        }
+
+        return moves;
+    }
+
+    makeMove(from, to, promotionPiece) {
+        const piece = this.board[from.row][from.col];
+        if (!piece) return null;
+
+        const captured = this.board[to.row][to.col];
+        let isEnPassant = false;
+        let isCastling = false;
+        let isPromotion = false;
+        let capturedPiece = captured;
+
+        // En passant detection
+        if (piece.type === 'P' && this.enPassantTarget &&
+            to.row === this.enPassantTarget.row && to.col === this.enPassantTarget.col) {
+            isEnPassant = true;
+            capturedPiece = this.board[from.row][to.col];
+            this.board[from.row][to.col] = null;
+        }
+
+        // Move piece
+        this.board[to.row][to.col] = piece;
+        this.board[from.row][from.col] = null;
+
+        // Castling execution
+        if (piece.type === 'K' && Math.abs(to.col - from.col) === 2) {
+            isCastling = true;
+            if (to.col === 6) {
+                // King side
+                this.board[to.row][5] = this.board[to.row][7];
+                this.board[to.row][7] = null;
+            } else if (to.col === 2) {
+                // Queen side
+                this.board[to.row][3] = this.board[to.row][0];
+                this.board[to.row][0] = null;
+            }
+        }
+
+        // Pawn promotion
+        const promoRow = piece.color === 'white' ? 0 : 7;
+        if (piece.type === 'P' && to.row === promoRow) {
+            isPromotion = true;
+            this.board[to.row][to.col] = {
+                type: promotionPiece || 'Q',
+                color: piece.color
+            };
+        }
+
+        // Update en passant target
+        if (piece.type === 'P' && Math.abs(to.row - from.row) === 2) {
+            this.enPassantTarget = {
+                row: (from.row + to.row) / 2,
+                col: from.col
+            };
+        } else {
+            this.enPassantTarget = null;
+        }
+
+        // Update castling rights
+        if (piece.type === 'K') {
+            const prefix = piece.color === 'white' ? 'white' : 'black';
+            this.castlingRights[prefix + 'KingSide'] = false;
+            this.castlingRights[prefix + 'QueenSide'] = false;
+        }
+        if (piece.type === 'R') {
+            if (from.row === 7 && from.col === 0) this.castlingRights.whiteQueenSide = false;
+            if (from.row === 7 && from.col === 7) this.castlingRights.whiteKingSide = false;
+            if (from.row === 0 && from.col === 0) this.castlingRights.blackQueenSide = false;
+            if (from.row === 0 && from.col === 7) this.castlingRights.blackKingSide = false;
+        }
+        // If a rook square is captured, revoke that castling right
+        if (to.row === 7 && to.col === 0) this.castlingRights.whiteQueenSide = false;
+        if (to.row === 7 && to.col === 7) this.castlingRights.whiteKingSide = false;
+        if (to.row === 0 && to.col === 0) this.castlingRights.blackQueenSide = false;
+        if (to.row === 0 && to.col === 7) this.castlingRights.blackKingSide = false;
+
+        // Track captures
+        if (capturedPiece) {
+            this.capturedPieces[piece.color].push(capturedPiece);
+        }
+
+        // Check if king was captured → game over
+        if (capturedPiece && capturedPiece.type === 'K') {
+            this.gameOver = true;
+            this.winner = piece.color;
+        }
+
+        // Build notation
+        const notation = this.buildNotation(from, to, piece, capturedPiece, isCastling, isEnPassant, isPromotion, promotionPiece);
+
+        // Switch turn
+        this.currentTurn = this.currentTurn === 'white' ? 'black' : 'white';
+
+        // Record move
+        this.moveHistory.push({
+            from, to, piece: { ...piece },
+            captured: capturedPiece ? { ...capturedPiece } : null,
+            notation,
+            isCastling, isEnPassant, isPromotion,
+            promotionPiece
+        });
+
+        return {
+            notation,
+            captured: capturedPiece,
+            gameOver: this.gameOver,
+            winner: this.winner,
+            isCastling,
+            isEnPassant,
+            isPromotion
+        };
+    }
+
+    buildNotation(from, to, piece, captured, isCastling, isEnPassant, isPromotion, promoPiece) {
+        if (isCastling) {
+            return to.col === 6 ? 'O-O' : 'O-O-O';
+        }
+
+        let notation = '';
+
+        if (piece.type !== 'P') {
+            notation += PIECE_NAMES[piece.type] || piece.type;
+        }
+
+        if (captured) {
+            if (piece.type === 'P') {
+                notation += COL_NAMES[from.col];
+            }
+            notation += 'x';
+        }
+
+        notation += COL_NAMES[to.col] + (8 - to.row);
+
+        if (isPromotion) {
+            notation += '=' + (PIECE_NAMES[promoPiece] || promoPiece);
+        }
+
+        if (isEnPassant) {
+            notation += ' e.p.';
+        }
+
+        return notation;
+    }
+
+    isPromotionMove(from, to) {
+        const piece = this.getPiece(from.row, from.col);
+        if (!piece || piece.type !== 'P') return false;
+        const promoRow = piece.color === 'white' ? 0 : 7;
+        return to.row === promoRow;
+    }
+
+    getLastMove() {
+        if (this.moveHistory.length === 0) return null;
+        return this.moveHistory[this.moveHistory.length - 1];
+    }
+}
+
+
+// ==================== UI MANAGER ====================
+class ChessUI {
+    constructor() {
+        this.boardEl = document.getElementById('chess-board');
+        this.selectedSquare = null;
+        this.validMoves = [];
+        this.playerColor = 'white';
+        this.flipped = false;
+        this.allowBothColors = false;
+        this.onMoveCallback = null;
+        this.onPromotionCallback = null;
+    }
+
+    showScreen(screenId) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        const screen = document.getElementById(screenId);
+        if (screen) screen.classList.add('active');
+    }
+
+    setPlayerColor(color) {
+        this.playerColor = color;
+        this.flipped = color === 'black';
+
+        document.getElementById('player-name').textContent = 'Tú';
+        document.getElementById('opponent-name').textContent = 'Oponente';
+        document.getElementById('player-color').textContent = color === 'white' ? '● Blancas' : '● Negras';
+        document.getElementById('opponent-color').textContent = color === 'white' ? '● Negras' : '● Blancas';
+
+        const playerAvatar = document.querySelector('.player-avatar-you');
+        const opponentAvatar = document.querySelector('.opponent-avatar');
+        if (color === 'white') {
+            playerAvatar.textContent = '♔';
+            opponentAvatar.textContent = '♚';
+        } else {
+            playerAvatar.textContent = '♚';
+            opponentAvatar.textContent = '♔';
+        }
+    }
+
+    renderBoard(engine) {
+        this.boardEl.innerHTML = '';
+
+        for (let displayRow = 0; displayRow < 8; displayRow++) {
+            for (let displayCol = 0; displayCol < 8; displayCol++) {
+                const row = this.flipped ? (7 - displayRow) : displayRow;
+                const col = this.flipped ? (7 - displayCol) : displayCol;
+
+                const square = document.createElement('div');
+                const isLight = (displayRow + displayCol) % 2 === 0;
+                square.className = `square ${isLight ? 'light' : 'dark'}`;
+                square.dataset.row = row;
+                square.dataset.col = col;
+
+                // Coordinate labels
+                if (displayCol === 0) {
+                    const rowLabel = document.createElement('span');
+                    rowLabel.className = 'coord-row';
+                    rowLabel.textContent = 8 - row;
+                    square.appendChild(rowLabel);
+                }
+                if (displayRow === 7) {
+                    const colLabel = document.createElement('span');
+                    colLabel.className = 'coord-col';
+                    colLabel.textContent = COL_NAMES[col];
+                    square.appendChild(colLabel);
+                }
+
+                // Last move highlight
+                const lastMove = engine.getLastMove();
+                if (lastMove) {
+                    if ((row === lastMove.from.row && col === lastMove.from.col) ||
+                        (row === lastMove.to.row && col === lastMove.to.col)) {
+                        square.classList.add('last-move');
+                    }
+                }
+
+                // Selected square highlight
+                if (this.selectedSquare &&
+                    row === this.selectedSquare.row && col === this.selectedSquare.col) {
+                    square.classList.add('selected');
+                }
+
+                // Valid move indicators
+                const validMove = this.validMoves.find(m => m.row === row && m.col === col);
+                if (validMove) {
+                    const targetPiece = engine.getPiece(row, col);
+                    if (targetPiece || validMove.enPassant) {
+                        square.classList.add('valid-capture');
+                    } else {
+                        square.classList.add('valid-move');
+                    }
+                }
+
+                // Piece rendering
+                const piece = engine.getPiece(row, col);
+                if (piece) {
+                    const pieceEl = document.createElement('span');
+                    pieceEl.className = `piece ${piece.color}-piece`;
+                    if (typeof getPieceHTML === 'function') {
+                        pieceEl.innerHTML = getPieceHTML(piece.color, piece.type);
+                    } else {
+                        pieceEl.textContent = PIECE_SYMBOLS[piece.color][piece.type];
+                    }
+                    square.appendChild(pieceEl);
+                    square.classList.add('has-piece');
+                }
+
+                // Click handler
+                square.addEventListener('click', () => this.handleSquareClick(row, col, engine));
+
+                this.boardEl.appendChild(square);
+            }
+        }
+    }
+
+    handleSquareClick(row, col, engine) {
+        if (engine.gameOver) return;
+
+        // If we have a selected piece and clicked a valid move
+        if (this.selectedSquare) {
+            const validMove = this.validMoves.find(m => m.row === row && m.col === col);
+            if (validMove) {
+                // Execute move
+                if (this.onMoveCallback) {
+                    this.onMoveCallback(
+                        { row: this.selectedSquare.row, col: this.selectedSquare.col },
+                        { row, col }
+                    );
+                }
+                this.clearSelection();
+                return;
+            }
+        }
+
+        // Try to select a piece
+        const piece = engine.getPiece(row, col);
+        const canSelect = this.allowBothColors
+            ? (piece && piece.color === engine.currentTurn)
+            : (piece && piece.color === this.playerColor && piece.color === engine.currentTurn);
+
+        if (canSelect) {
+            this.selectedSquare = { row, col };
+            this.validMoves = engine.getValidMoves(row, col);
+            this.renderBoard(engine);
+        } else {
+            this.clearSelection();
+            this.renderBoard(engine);
+        }
+    }
+
+    clearSelection() {
+        this.selectedSquare = null;
+        this.validMoves = [];
+    }
+
+    updateCapturedPieces(engine) {
+        const playerCapturedEl = document.getElementById('player-captured');
+        const opponentCapturedEl = document.getElementById('opponent-captured');
+
+        // Player captured = pieces the player has taken (stored in player's color array)
+        const playerCaptured = engine.capturedPieces[this.playerColor];
+        const opponentColor = this.playerColor === 'white' ? 'black' : 'white';
+        const opponentCaptured = engine.capturedPieces[opponentColor];
+
+        playerCapturedEl.innerHTML = this.renderCapturedHTML(playerCaptured);
+        opponentCapturedEl.innerHTML = this.renderCapturedHTML(opponentCaptured);
+    }
+
+    renderCapturedHTML(pieces) {
+        if (pieces.length === 0) return '';
+        const sorted = [...pieces].sort((a, b) => PIECE_VALUES[b.type] - PIECE_VALUES[a.type]);
+        return sorted.map(p => {
+            const symbol = PIECE_SYMBOLS[p.color][p.type];
+            return `<span class="captured-piece" title="${p.type}">${symbol}</span>`;
+        }).join('');
+    }
+
+    updateTurnIndicator(engine) {
+        const indicator = document.getElementById('turn-indicator');
+        const turnText = indicator.querySelector('.turn-text');
+
+        if (engine.gameOver) {
+            indicator.classList.remove('your-turn');
+            turnText.textContent = '¡Juego terminado!';
+            return;
+        }
+
+        const isYourTurn = engine.currentTurn === this.playerColor;
+        indicator.classList.toggle('your-turn', isYourTurn);
+        turnText.textContent = isYourTurn ? '¡Tu turno!' : 'Turno del oponente';
+    }
+
+    addMoveToHistory(engine) {
+        const movesList = document.getElementById('moves-list');
+        const history = engine.moveHistory;
+
+        // Rebuild entire list for simplicity
+        movesList.innerHTML = '';
+
+        for (let i = 0; i < history.length; i += 2) {
+            const moveNum = Math.floor(i / 2) + 1;
+            const whiteMove = history[i];
+            const blackMove = history[i + 1];
+            const isLatest = (i === history.length - 1 || i + 1 === history.length - 1);
+
+            const rowEl = document.createElement('div');
+            rowEl.className = 'move-row';
+
+            let html = `<span class="move-number">${moveNum}.</span>`;
+            html += `<span class="move-white ${i === history.length - 1 ? 'move-latest' : ''}">${whiteMove.notation}</span>`;
+            if (blackMove) {
+                html += `<span class="move-black ${i + 1 === history.length - 1 ? 'move-latest' : ''}">${blackMove.notation}</span>`;
+            }
+
+            rowEl.innerHTML = html;
+            movesList.appendChild(rowEl);
+        }
+
+        // Auto scroll to bottom
+        movesList.scrollTop = movesList.scrollHeight;
+    }
+
+    showPromotionDialog(color, callback) {
+        const modal = document.getElementById('promotion-modal');
+        const options = document.getElementById('promotion-options');
+        modal.classList.remove('hidden');
+
+        const pieces = ['Q', 'R', 'B', 'N'];
+        options.innerHTML = '';
+
+        pieces.forEach(type => {
+            const btn = document.createElement('button');
+            btn.className = 'promo-option';
+            if (typeof getPieceHTML === 'function') {
+                btn.innerHTML = getPieceHTML(color, type);
+            } else {
+                btn.textContent = PIECE_SYMBOLS[color][type];
+            }
+            btn.addEventListener('click', () => {
+                modal.classList.add('hidden');
+                callback(type);
+            });
+            options.appendChild(btn);
+        });
+    }
+
+    showGameOver(winner, playerColor, isLocalMode = false) {
+        const modal = document.getElementById('game-over-modal');
+        const title = document.getElementById('game-over-title');
+        const message = document.getElementById('game-over-message');
+        const icon = document.getElementById('game-over-icon');
+
+        if (isLocalMode) {
+            icon.textContent = '👑';
+            const winnerText = winner === 'white' ? 'BLANCAS' : 'NEGRAS';
+            title.textContent = `¡VICTORIA DE LAS ${winnerText}!`;
+            message.textContent = `¡El rey ha sido capturado! Fin de la partida.`;
+        } else if (winner === playerColor) {
+            icon.textContent = '👑';
+            title.textContent = '¡VICTORIA!';
+            message.textContent = '¡Has capturado al rey enemigo! ¡Felicidades!';
+        } else if (winner === 'resign') {
+            icon.textContent = '🏳️';
+            title.textContent = 'Te has rendido';
+            message.textContent = 'Has abandonado la partida.';
+        } else if (winner === 'opponent-resign') {
+            icon.textContent = '🎉';
+            title.textContent = '¡VICTORIA!';
+            message.textContent = '¡Tu oponente se ha rendido!';
+        } else {
+            icon.textContent = '💀';
+            title.textContent = '¡DERROTA!';
+            message.textContent = 'Tu rey ha sido capturado. ¡Mejor suerte la próxima!';
+        }
+
+        modal.classList.remove('hidden');
+    }
+
+    showDisconnect() {
+        document.getElementById('disconnect-modal').classList.remove('hidden');
+    }
+
+    hideModals() {
+        document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
+    }
+}
+
+
+// ==================== MULTIPLAYER MANAGER ====================
+class MultiplayerManager {
+    constructor() {
+        this.peer = null;
+        this.conn = null;
+        this.roomCode = null;
+        this.onConnectedCallback = null;
+        this.onDataCallback = null;
+        this.onDisconnectedCallback = null;
+        this.onErrorCallback = null;
+    }
+
+    generateRoomCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let i = 0; i < 6; i++) {
+            code += chars.charAt(Math.floor(Math.random() * chars.length));
+        }
+        return code;
+    }
+
+    createRoom() {
+        return new Promise((resolve, reject) => {
+            this.roomCode = this.generateRoomCode();
+            const peerId = 'ajedrez-papi-jhohan-' + this.roomCode;
+
+            this.peer = new Peer(peerId, {
+                debug: 0
+            });
+
+            this.peer.on('open', (id) => {
+                console.log('Room created with code:', this.roomCode);
+                resolve(this.roomCode);
+            });
+
+            this.peer.on('connection', (conn) => {
+                this.conn = conn;
+                this.setupConnection();
+            });
+
+            this.peer.on('error', (err) => {
+                console.error('Peer error:', err);
+                if (err.type === 'unavailable-id') {
+                    // Code collision, try again
+                    this.destroy();
+                    this.createRoom().then(resolve).catch(reject);
+                } else {
+                    reject(err);
+                }
+            });
+        });
+    }
+
+    joinRoom(code) {
+        return new Promise((resolve, reject) => {
+            this.roomCode = code.toUpperCase().trim();
+            const targetId = 'ajedrez-papi-jhohan-' + this.roomCode;
+
+            this.peer = new Peer(undefined, {
+                debug: 0
+            });
+
+            this.peer.on('open', () => {
+                this.conn = this.peer.connect(targetId, { reliable: true });
+
+                this.conn.on('open', () => {
+                    this.setupConnection();
+                    resolve();
+                });
+
+                this.conn.on('error', (err) => {
+                    console.error('Connection error:', err);
+                    reject(new Error('No se pudo conectar a la sala. Verifica el código.'));
+                });
+            });
+
+            this.peer.on('error', (err) => {
+                console.error('Peer error:', err);
+                if (err.type === 'peer-unavailable') {
+                    reject(new Error('Sala no encontrada. Verifica el código e intenta de nuevo.'));
+                } else {
+                    reject(err);
+                }
+            });
+
+            // Timeout for connection
+            setTimeout(() => {
+                if (!this.conn || !this.conn.open) {
+                    reject(new Error('Tiempo de espera agotado. Verifica el código e intenta de nuevo.'));
+                }
+            }, 15000);
+        });
+    }
+
+    setupConnection() {
+        if (!this.conn) return;
+
+        this.conn.on('data', (data) => {
+            if (this.onDataCallback) {
+                this.onDataCallback(data);
+            }
+        });
+
+        this.conn.on('close', () => {
+            console.log('Connection closed');
+            if (this.onDisconnectedCallback) {
+                this.onDisconnectedCallback();
+            }
+        });
+
+        this.conn.on('error', (err) => {
+            console.error('Connection error:', err);
+        });
+
+        if (this.onConnectedCallback) {
+            this.onConnectedCallback();
+        }
+    }
+
+    send(data) {
+        if (this.conn && this.conn.open) {
+            this.conn.send(data);
+        }
+    }
+
+    onConnected(callback) {
+        this.onConnectedCallback = callback;
+        // If already connected, fire immediately
+        if (this.conn && this.conn.open) {
+            callback();
+        }
+    }
+
+    onData(callback) {
+        this.onDataCallback = callback;
+    }
+
+    onDisconnected(callback) {
+        this.onDisconnectedCallback = callback;
+    }
+
+    onError(callback) {
+        this.onErrorCallback = callback;
+    }
+
+    destroy() {
+        if (this.conn) {
+            this.conn.close();
+            this.conn = null;
+        }
+        if (this.peer) {
+            this.peer.destroy();
+            this.peer = null;
+        }
+        this.roomCode = null;
+    }
+}
+
+
+// ==================== TOAST ====================
+function showToast(message, duration = 3000) {
+    const toast = document.getElementById('toast');
+    toast.textContent = message;
+    toast.classList.remove('hidden');
+    clearTimeout(toast._timeout);
+    toast._timeout = setTimeout(() => {
+        toast.classList.add('hidden');
+    }, duration);
+}
+
+
+// ==================== SOUND EFFECTS (WEB AUDIO API) ====================
+class SoundEffects {
+    constructor() {
+        this.ctx = null;
+        this.enabled = true;
+    }
+
+    init() {
+        if (!this.ctx) {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (AudioContext) {
+                this.ctx = new AudioContext();
+            }
+        }
+        if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume();
+        }
+    }
+
+    toggle() {
+        this.enabled = !this.enabled;
+        return this.enabled;
+    }
+
+    playMove() {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+        try {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(260, this.ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(100, this.ctx.currentTime + 0.08);
+            gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.08);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start();
+            osc.stop(this.ctx.currentTime + 0.08);
+        } catch (e) {}
+    }
+
+    playCapture() {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+        try {
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(440, this.ctx.currentTime);
+            osc.frequency.exponentialRampToValueAtTime(80, this.ctx.currentTime + 0.14);
+            gain.gain.setValueAtTime(0.45, this.ctx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.14);
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start();
+            osc.stop(this.ctx.currentTime + 0.14);
+        } catch (e) {}
+    }
+
+    playVictory() {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+        try {
+            const notes = [261.63, 329.63, 392.00, 523.25];
+            notes.forEach((freq, idx) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                osc.frequency.value = freq;
+                const startTime = this.ctx.currentTime + idx * 0.12;
+                gain.gain.setValueAtTime(0.3, startTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.35);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(startTime);
+                osc.stop(startTime + 0.35);
+            });
+        } catch (e) {}
+    }
+
+    playDefeat() {
+        if (!this.enabled) return;
+        this.init();
+        if (!this.ctx) return;
+        try {
+            const notes = [392.00, 349.23, 311.13, 246.94];
+            notes.forEach((freq, idx) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.value = freq;
+                const startTime = this.ctx.currentTime + idx * 0.15;
+                gain.gain.setValueAtTime(0.2, startTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, startTime + 0.3);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(startTime);
+                osc.stop(startTime + 0.3);
+            });
+        } catch (e) {}
+    }
+}
+
+// ==================== APP CONTROLLER ====================
+class App {
+    constructor() {
+        this.engine = new ChessEngine();
+        this.ui = new ChessUI();
+        this.mp = new MultiplayerManager();
+        this.sound = new SoundEffects();
+        this.playerColor = null;
+        this.isCreator = false;
+        this.isLocalMode = false;
+        this.gameActive = false;
+        this.pendingPromotion = null;
+    }
+
+    init() {
+        this.setupMenuListeners();
+        this.setupGameListeners();
+        this.checkUrlForRoom();
+    }
+
+    checkUrlForRoom() {
+        try {
+            const urlParams = new URLSearchParams(window.location.search);
+            const roomParam = urlParams.get('room');
+            if (roomParam) {
+                this.ui.showScreen('join-room-screen');
+                const input = document.getElementById('join-code-input');
+                input.value = roomParam.toUpperCase().trim();
+                showToast('¡Código detectado desde el enlace! Conectando...', 3000);
+                setTimeout(() => {
+                    this.handleJoinRoom(input.value);
+                }, 1000);
+            }
+        } catch (e) {}
+    }
+
+    setupMenuListeners() {
+        // Sound toggle
+        const soundBtn = document.getElementById('sound-toggle-btn');
+        const soundIcon = document.getElementById('sound-icon');
+        if (soundBtn && soundIcon) {
+            soundBtn.addEventListener('click', () => {
+                const isEnabled = this.sound.toggle();
+                soundIcon.textContent = isEnabled ? '🔊' : '🔇';
+                showToast(isEnabled ? 'Sonido activado' : 'Sonido silenciado');
+            });
+        }
+
+        // Create Room
+        document.getElementById('create-room-btn').addEventListener('click', () => {
+            this.handleCreateRoom();
+        });
+
+        // Join Room
+        document.getElementById('join-room-btn').addEventListener('click', () => {
+            this.ui.showScreen('join-room-screen');
+        });
+
+        // Local 2-Player Game
+        const localBtn = document.getElementById('local-room-btn');
+        if (localBtn) {
+            localBtn.addEventListener('click', () => {
+                this.startLocalGame();
+            });
+        }
+
+        // Join Submit
+        document.getElementById('join-submit-btn').addEventListener('click', () => {
+            const code = document.getElementById('join-code-input').value.trim();
+            if (code.length >= 4) {
+                this.handleJoinRoom(code);
+            } else {
+                this.showError('join', 'Ingresa un código válido (al menos 4 caracteres)');
+            }
+        });
+
+        // Join input - enter key + auto uppercase
+        document.getElementById('join-code-input').addEventListener('keyup', (e) => {
+            e.target.value = e.target.value.toUpperCase();
+            if (e.key === 'Enter') {
+                document.getElementById('join-submit-btn').click();
+            }
+        });
+
+        // Copy code
+        document.getElementById('copy-code-btn').addEventListener('click', () => {
+            const code = this.mp.roomCode;
+            if (code) {
+                navigator.clipboard.writeText(code).then(() => {
+                    const btn = document.getElementById('copy-code-btn');
+                    btn.classList.add('copied');
+                    btn.querySelector('.copy-text').textContent = '¡Copiado!';
+                    btn.querySelector('.copy-icon').textContent = '✅';
+                    setTimeout(() => {
+                        btn.classList.remove('copied');
+                        btn.querySelector('.copy-text').textContent = 'Copiar Código';
+                        btn.querySelector('.copy-icon').textContent = '📋';
+                    }, 2000);
+                    showToast('Código copiado al portapapeles: ' + code);
+                }).catch(() => {
+                    showToast('Copia el código: ' + code);
+                });
+            }
+        });
+
+        // Copy direct link
+        const copyLinkBtn = document.getElementById('copy-link-btn');
+        if (copyLinkBtn) {
+            copyLinkBtn.addEventListener('click', () => {
+                const code = this.mp.roomCode;
+                if (code) {
+                    const link = `${window.location.origin}${window.location.pathname}?room=${code}`;
+                    navigator.clipboard.writeText(link).then(() => {
+                        copyLinkBtn.classList.add('copied');
+                        copyLinkBtn.querySelector('.copy-text').textContent = '¡Enlace Copiado!';
+                        copyLinkBtn.querySelector('.copy-icon').textContent = '✅';
+                        setTimeout(() => {
+                            copyLinkBtn.classList.remove('copied');
+                            copyLinkBtn.querySelector('.copy-text').textContent = 'Copiar Enlace Directo';
+                            copyLinkBtn.querySelector('.copy-icon').textContent = '🔗';
+                        }, 2000);
+                        showToast('¡Enlace de invitación copiado! Tu amigo puede unirse con 1 clic.');
+                    }).catch(() => {
+                        showToast('Enlace: ' + link);
+                    });
+                }
+            });
+        }
+
+        // Back buttons
+        document.getElementById('back-btn-create').addEventListener('click', () => {
+            this.mp.destroy();
+            this.ui.showScreen('menu-screen');
+            this.clearErrors();
+        });
+
+        document.getElementById('back-btn-join').addEventListener('click', () => {
+            this.mp.destroy();
+            this.ui.showScreen('menu-screen');
+            this.clearErrors();
+            document.getElementById('join-code-input').value = '';
+        });
+
+        // Back to menu from modals
+        document.getElementById('back-to-menu-btn').addEventListener('click', () => {
+            this.backToMenu();
+        });
+
+        document.getElementById('disconnect-menu-btn').addEventListener('click', () => {
+            this.backToMenu();
+        });
+    }
+
+    setupGameListeners() {
+        // Resign
+        document.getElementById('resign-btn').addEventListener('click', () => {
+            if (this.gameActive && confirm('¿Estás seguro que quieres rendirte?')) {
+                if (!this.isLocalMode) {
+                    this.mp.send({ type: 'resign' });
+                }
+                this.gameActive = false;
+                this.sound.playDefeat();
+                this.ui.showGameOver('resign', this.playerColor, this.isLocalMode);
+            }
+        });
+
+        // Move callback
+        this.ui.onMoveCallback = (from, to) => {
+            this.handleLocalMove(from, to);
+        };
+
+        // Multiplayer data
+        this.mp.onData((data) => {
+            this.handleRemoteData(data);
+        });
+
+        // Multiplayer disconnect
+        this.mp.onDisconnected(() => {
+            if (this.gameActive && !this.isLocalMode) {
+                this.gameActive = false;
+                this.ui.showDisconnect();
+            }
+        });
+    }
+
+    async handleCreateRoom() {
+        this.clearErrors();
+        this.isLocalMode = false;
+        this.ui.allowBothColors = false;
+        this.ui.showScreen('create-room-screen');
+        document.getElementById('room-code-display').textContent = '------';
+
+        try {
+            const code = await this.mp.createRoom();
+            document.getElementById('room-code-display').textContent = code;
+
+            this.isCreator = true;
+
+            this.mp.onConnected(() => {
+                this.startGame('white');
+            });
+
+        } catch (err) {
+            this.showError('create', 'Error al crear sala: ' + err.message);
+        }
+    }
+
+    async handleJoinRoom(code) {
+        this.clearErrors();
+        this.isLocalMode = false;
+        this.ui.allowBothColors = false;
+        const joinLoading = document.getElementById('join-loading');
+        const joinBtn = document.getElementById('join-submit-btn');
+        joinLoading.classList.remove('hidden');
+        joinBtn.classList.add('hidden');
+
+        try {
+            await this.mp.joinRoom(code);
+            this.isCreator = false;
+            this.startGame('black');
+        } catch (err) {
+            this.showError('join', err.message || 'Error al unirse a la sala');
+            joinLoading.classList.add('hidden');
+            joinBtn.classList.remove('hidden');
+        }
+    }
+
+    startLocalGame() {
+        this.isLocalMode = true;
+        this.ui.allowBothColors = true;
+        this.playerColor = 'white';
+        this.engine.reset();
+        this.gameActive = true;
+        this.pendingPromotion = null;
+
+        this.ui.setPlayerColor('white');
+        document.getElementById('opponent-name').textContent = 'Negras (Jugador 2)';
+        document.getElementById('player-name').textContent = 'Blancas (Jugador 1)';
+
+        this.ui.clearSelection();
+        this.ui.showScreen('game-screen');
+        this.ui.renderBoard(this.engine);
+        this.ui.updateTurnIndicator(this.engine);
+        this.ui.updateCapturedPieces(this.engine);
+
+        document.getElementById('moves-list').innerHTML = '';
+        showToast('⚔️ ¡Partida local iniciada! Juegan 2 personas en este mismo equipo.');
+    }
+
+    startGame(color) {
+        this.isLocalMode = false;
+        this.ui.allowBothColors = false;
+        this.playerColor = color;
+        this.engine.reset();
+        this.gameActive = true;
+        this.pendingPromotion = null;
+
+        this.ui.setPlayerColor(color);
+        this.ui.clearSelection();
+        this.ui.showScreen('game-screen');
+        this.ui.renderBoard(this.engine);
+        this.ui.updateTurnIndicator(this.engine);
+        this.ui.updateCapturedPieces(this.engine);
+
+        document.getElementById('moves-list').innerHTML = '';
+
+        showToast(`¡Partida iniciada! Juegas con las ${color === 'white' ? 'blancas' : 'negras'}`);
+    }
+
+    handleLocalMove(from, to) {
+        if (!this.gameActive) return;
+
+        // In multiplayer, must be player's turn
+        if (!this.isLocalMode && this.engine.currentTurn !== this.playerColor) return;
+
+        const piece = this.engine.getPiece(from.row, from.col);
+        if (!piece) return;
+        if (!this.isLocalMode && piece.color !== this.playerColor) return;
+        if (piece.color !== this.engine.currentTurn) return;
+
+        // Check if valid move
+        const validMoves = this.engine.getValidMoves(from.row, from.col);
+        const isValid = validMoves.some(m => m.row === to.row && m.col === to.col);
+        if (!isValid) return;
+
+        // Check for promotion
+        if (this.engine.isPromotionMove(from, to)) {
+            const promoColor = piece.color;
+            this.ui.showPromotionDialog(promoColor, (promotionPiece) => {
+                this.executeMove(from, to, promotionPiece);
+            });
+            return;
+        }
+
+        this.executeMove(from, to, null);
+    }
+
+    executeMove(from, to, promotionPiece) {
+        const result = this.engine.makeMove(from, to, promotionPiece);
+        if (!result) return;
+
+        // Send to opponent if online
+        if (!this.isLocalMode) {
+            this.mp.send({
+                type: 'move',
+                from: { row: from.row, col: from.col },
+                to: { row: to.row, col: to.col },
+                promotionPiece: promotionPiece
+            });
+        }
+
+        // Play sound
+        if (result.gameOver) {
+            if (this.isLocalMode || result.winner === this.playerColor) {
+                this.sound.playVictory();
+            } else {
+                this.sound.playDefeat();
+            }
+        } else if (result.captured) {
+            this.sound.playCapture();
+        } else {
+            this.sound.playMove();
+        }
+
+        // Update UI
+        this.ui.clearSelection();
+        this.ui.renderBoard(this.engine);
+        this.ui.updateTurnIndicator(this.engine);
+        this.ui.updateCapturedPieces(this.engine);
+        this.ui.addMoveToHistory(this.engine);
+
+        // Check game over
+        if (result.gameOver) {
+            this.gameActive = false;
+            setTimeout(() => {
+                this.ui.showGameOver(result.winner, this.playerColor, this.isLocalMode);
+            }, 700);
+        }
+    }
+
+    handleRemoteData(data) {
+        if (data.type === 'move') {
+            this.handleRemoteMove(data);
+        } else if (data.type === 'resign') {
+            this.gameActive = false;
+            this.sound.playVictory();
+            this.ui.showGameOver('opponent-resign', this.playerColor, false);
+        }
+    }
+
+    handleRemoteMove(data) {
+        if (!this.gameActive) return;
+
+        const from = data.from;
+        const to = data.to;
+        const promotionPiece = data.promotionPiece;
+
+        const result = this.engine.makeMove(from, to, promotionPiece);
+        if (!result) {
+            console.error('Invalid remote move received:', data);
+            return;
+        }
+
+        // Play sound
+        if (result.gameOver) {
+            this.sound.playDefeat();
+        } else if (result.captured) {
+            this.sound.playCapture();
+        } else {
+            this.sound.playMove();
+        }
+
+        // Update UI
+        this.ui.clearSelection();
+        this.ui.renderBoard(this.engine);
+        this.ui.updateTurnIndicator(this.engine);
+        this.ui.updateCapturedPieces(this.engine);
+        this.ui.addMoveToHistory(this.engine);
+
+        // Check game over
+        if (result.gameOver) {
+            this.gameActive = false;
+            setTimeout(() => {
+                this.ui.showGameOver(result.winner, this.playerColor, false);
+            }, 700);
+        }
+    }
+
+    showError(screen, message) {
+        const errorId = screen === 'create' ? 'connection-error-create' : 'connection-error-join';
+        const errorEl = document.getElementById(errorId);
+        errorEl.textContent = message;
+        errorEl.classList.remove('hidden');
+    }
+
+    clearErrors() {
+        document.querySelectorAll('.error-message').forEach(el => {
+            el.classList.add('hidden');
+            el.textContent = '';
+        });
+    }
+
+    backToMenu() {
+        this.gameActive = false;
+        this.isLocalMode = false;
+        this.mp.destroy();
+        this.ui.hideModals();
+        this.ui.showScreen('menu-screen');
+        this.clearErrors();
+        document.getElementById('join-code-input').value = '';
+        document.getElementById('join-loading').classList.add('hidden');
+        document.getElementById('join-submit-btn').classList.remove('hidden');
+    }
+}
+
+
+// ==================== INITIALIZATION ====================
+document.addEventListener('DOMContentLoaded', () => {
+    const app = new App();
+    app.init();
+});
