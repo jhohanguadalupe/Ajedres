@@ -656,12 +656,45 @@ class ChessUI {
 }
 
 
-// ==================== MULTIPLAYER MANAGER ====================
+// ==================== MULTIPLAYER MANAGER (WEBRTC + STUN/TURN) ====================
+const PEER_CONFIG = {
+    debug: 1,
+    config: {
+        iceServers: [
+            // Public Google STUN servers
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+            { urls: 'stun:stun2.l.google.com:19302' },
+            { urls: 'stun:stun3.l.google.com:19302' },
+            { urls: 'stun:stun4.l.google.com:19302' },
+            // Cloudflare STUN server
+            { urls: 'stun:stun.cloudflare.com:3478' },
+            // Mozilla STUN
+            { urls: 'stun:stun.services.mozilla.com' },
+            // Free Open Relay Project TURN Servers (Metered)
+            // Essential for Mobile 4G/5G <-> PC symmetric NAT traversal!
+            {
+                urls: [
+                    'turn:openrelay.metered.ca:80',
+                    'turn:openrelay.metered.ca:443',
+                    'turn:openrelay.metered.ca:443?transport=tcp'
+                ],
+                username: 'openrelayproject',
+                credential: 'openrelayproject'
+            }
+        ],
+        sdpSemantics: 'unified-plan',
+        iceTransportPolicy: 'all',
+        iceCandidatePoolSize: 10
+    }
+};
+
 class MultiplayerManager {
     constructor() {
         this.peer = null;
         this.conn = null;
         this.roomCode = null;
+        this.heartbeatInterval = null;
         this.onConnectedCallback = null;
         this.onDataCallback = null;
         this.onDisconnectedCallback = null;
@@ -679,12 +712,11 @@ class MultiplayerManager {
 
     createRoom() {
         return new Promise((resolve, reject) => {
+            this.destroy();
             this.roomCode = this.generateRoomCode();
             const peerId = 'ajedrez-papi-jhohan-' + this.roomCode;
 
-            this.peer = new Peer(peerId, {
-                debug: 0
-            });
+            this.peer = new Peer(peerId, PEER_CONFIG);
 
             this.peer.on('open', (id) => {
                 console.log('Room created with code:', this.roomCode);
@@ -692,12 +724,22 @@ class MultiplayerManager {
             });
 
             this.peer.on('connection', (conn) => {
+                console.log('Host: incoming guest connection');
                 this.conn = conn;
-                this.setupConnection();
+
+                // CRITICAL: Must wait for conn open event before starting game
+                conn.on('open', () => {
+                    console.log('Host: Data connection established and ready');
+                    this.setupConnection();
+                });
+
+                conn.on('error', (err) => {
+                    console.error('Host connection error:', err);
+                });
             });
 
             this.peer.on('error', (err) => {
-                console.error('Peer error:', err);
+                console.error('Host peer error:', err);
                 if (err.type === 'unavailable-id') {
                     // Code collision, try again
                     this.destroy();
@@ -711,63 +753,93 @@ class MultiplayerManager {
 
     joinRoom(code) {
         return new Promise((resolve, reject) => {
-            this.roomCode = code.toUpperCase().trim();
-            const targetId = 'ajedrez-papi-jhohan-' + this.roomCode;
+            this.destroy();
+            this.roomCode = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+            if (this.roomCode.length < 4) {
+                return reject(new Error('El código debe tener al menos 4 caracteres.'));
+            }
 
-            this.peer = new Peer(undefined, {
-                debug: 0
-            });
+            const targetId = 'ajedrez-papi-jhohan-' + this.roomCode;
+            this.peer = new Peer(undefined, PEER_CONFIG);
+
+            let isResolved = false;
+            const connectionTimeout = setTimeout(() => {
+                if (!isResolved) {
+                    isResolved = true;
+                    this.destroy();
+                    reject(new Error('Tiempo de espera agotado. Verifica el código y que tu amigo tenga la sala abierta.'));
+                }
+            }, 25000);
 
             this.peer.on('open', () => {
+                console.log('Guest peer ready, connecting to host:', targetId);
                 this.conn = this.peer.connect(targetId, { reliable: true });
 
                 this.conn.on('open', () => {
-                    this.setupConnection();
-                    resolve();
+                    console.log('Guest: Data connection established and ready');
+                    if (!isResolved) {
+                        isResolved = true;
+                        clearTimeout(connectionTimeout);
+                        this.setupConnection();
+                        resolve();
+                    }
                 });
 
                 this.conn.on('error', (err) => {
-                    console.error('Connection error:', err);
-                    reject(new Error('No se pudo conectar a la sala. Verifica el código.'));
+                    console.error('Guest connection error:', err);
+                    if (!isResolved) {
+                        isResolved = true;
+                        clearTimeout(connectionTimeout);
+                        reject(new Error('Error al conectar con la sala. Verifica el código.'));
+                    }
                 });
             });
 
             this.peer.on('error', (err) => {
-                console.error('Peer error:', err);
-                if (err.type === 'peer-unavailable') {
-                    reject(new Error('Sala no encontrada. Verifica el código e intenta de nuevo.'));
-                } else {
-                    reject(err);
+                console.error('Guest peer error:', err);
+                if (!isResolved) {
+                    isResolved = true;
+                    clearTimeout(connectionTimeout);
+                    if (err.type === 'peer-unavailable') {
+                        reject(new Error('Sala no encontrada. Asegúrate de que tu amigo haya presionado Crear Sala y la tenga abierta.'));
+                    } else {
+                        reject(new Error('Error de conexión: ' + (err.message || err.type)));
+                    }
                 }
             });
-
-            // Timeout for connection
-            setTimeout(() => {
-                if (!this.conn || !this.conn.open) {
-                    reject(new Error('Tiempo de espera agotado. Verifica el código e intenta de nuevo.'));
-                }
-            }, 15000);
         });
     }
 
     setupConnection() {
         if (!this.conn) return;
 
+        // Keep connection alive on mobile devices with periodic ping
+        this.startHeartbeat();
+
         this.conn.on('data', (data) => {
+            // Heartbeat messages
+            if (data && (data.type === '__ping__' || data.type === '__pong__')) {
+                if (data.type === '__ping__') {
+                    this.send({ type: '__pong__' });
+                }
+                return;
+            }
+
             if (this.onDataCallback) {
                 this.onDataCallback(data);
             }
         });
 
         this.conn.on('close', () => {
-            console.log('Connection closed');
+            console.log('P2P connection closed');
+            this.stopHeartbeat();
             if (this.onDisconnectedCallback) {
                 this.onDisconnectedCallback();
             }
         });
 
         this.conn.on('error', (err) => {
-            console.error('Connection error:', err);
+            console.error('P2P connection error:', err);
         });
 
         if (this.onConnectedCallback) {
@@ -775,15 +847,34 @@ class MultiplayerManager {
         }
     }
 
+    startHeartbeat() {
+        this.stopHeartbeat();
+        this.heartbeatInterval = setInterval(() => {
+            if (this.conn && this.conn.open) {
+                this.send({ type: '__ping__' });
+            }
+        }, 3500);
+    }
+
+    stopHeartbeat() {
+        if (this.heartbeatInterval) {
+            clearInterval(this.heartbeatInterval);
+            this.heartbeatInterval = null;
+        }
+    }
+
     send(data) {
         if (this.conn && this.conn.open) {
-            this.conn.send(data);
+            try {
+                this.conn.send(data);
+            } catch (e) {
+                console.error('Error sending P2P data:', e);
+            }
         }
     }
 
     onConnected(callback) {
         this.onConnectedCallback = callback;
-        // If already connected, fire immediately
         if (this.conn && this.conn.open) {
             callback();
         }
@@ -802,12 +893,13 @@ class MultiplayerManager {
     }
 
     destroy() {
+        this.stopHeartbeat();
         if (this.conn) {
-            this.conn.close();
+            try { this.conn.close(); } catch (e) {}
             this.conn = null;
         }
         if (this.peer) {
-            this.peer.destroy();
+            try { this.peer.destroy(); } catch (e) {}
             this.peer = null;
         }
         this.roomCode = null;
@@ -959,13 +1051,16 @@ class App {
             const urlParams = new URLSearchParams(window.location.search);
             const roomParam = urlParams.get('room');
             if (roomParam) {
-                this.ui.showScreen('join-room-screen');
-                const input = document.getElementById('join-code-input');
-                input.value = roomParam.toUpperCase().trim();
-                showToast('¡Código detectado desde el enlace! Conectando...', 3000);
-                setTimeout(() => {
-                    this.handleJoinRoom(input.value);
-                }, 1000);
+                const clean = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+                if (clean.length >= 4) {
+                    this.ui.showScreen('join-room-screen');
+                    const input = document.getElementById('join-code-input');
+                    input.value = clean;
+                    showToast('¡Código detectado desde el enlace! Conectando...', 3000);
+                    setTimeout(() => {
+                        this.handleJoinRoom(clean);
+                    }, 800);
+                }
             }
         } catch (e) {}
     }
@@ -1002,17 +1097,16 @@ class App {
 
         // Join Submit
         document.getElementById('join-submit-btn').addEventListener('click', () => {
-            const code = document.getElementById('join-code-input').value.trim();
-            if (code.length >= 4) {
-                this.handleJoinRoom(code);
-            } else {
-                this.showError('join', 'Ingresa un código válido (al menos 4 caracteres)');
-            }
+            const code = document.getElementById('join-code-input').value;
+            this.handleJoinRoom(code);
         });
 
         // Join input - enter key + auto uppercase
+        document.getElementById('join-code-input').addEventListener('input', (e) => {
+            e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        });
+
         document.getElementById('join-code-input').addEventListener('keyup', (e) => {
-            e.target.value = e.target.value.toUpperCase();
             if (e.key === 'Enter') {
                 document.getElementById('join-submit-btn').click();
             }
@@ -1022,30 +1116,51 @@ class App {
         document.getElementById('copy-code-btn').addEventListener('click', () => {
             const code = this.mp.roomCode;
             if (code) {
-                navigator.clipboard.writeText(code).then(() => {
-                    const btn = document.getElementById('copy-code-btn');
-                    btn.classList.add('copied');
-                    btn.querySelector('.copy-text').textContent = '¡Copiado!';
-                    btn.querySelector('.copy-icon').textContent = '✅';
-                    setTimeout(() => {
-                        btn.classList.remove('copied');
-                        btn.querySelector('.copy-text').textContent = 'Copiar Código';
-                        btn.querySelector('.copy-icon').textContent = '📋';
-                    }, 2000);
-                    showToast('Código copiado al portapapeles: ' + code);
-                }).catch(() => {
-                    showToast('Copia el código: ' + code);
-                });
+                if (navigator.clipboard) {
+                    navigator.clipboard.writeText(code).then(() => {
+                        const btn = document.getElementById('copy-code-btn');
+                        btn.classList.add('copied');
+                        btn.querySelector('.copy-text').textContent = '¡Copiado!';
+                        btn.querySelector('.copy-icon').textContent = '✅';
+                        setTimeout(() => {
+                            btn.classList.remove('copied');
+                            btn.querySelector('.copy-text').textContent = 'Copiar Código';
+                            btn.querySelector('.copy-icon').textContent = '📋';
+                        }, 2000);
+                        showToast('Código copiado al portapapeles: ' + code);
+                    }).catch(() => {
+                        prompt('Copia este código para tu amigo:', code);
+                    });
+                } else {
+                    prompt('Copia este código para tu amigo:', code);
+                }
             }
         });
 
-        // Copy direct link
+        // Copy direct link / Share natively on mobile
         const copyLinkBtn = document.getElementById('copy-link-btn');
         if (copyLinkBtn) {
-            copyLinkBtn.addEventListener('click', () => {
+            copyLinkBtn.addEventListener('click', async () => {
                 const code = this.mp.roomCode;
-                if (code) {
-                    const link = `${window.location.origin}${window.location.pathname}?room=${code}`;
+                if (!code) return;
+                const link = `${window.location.origin}${window.location.pathname}?room=${code}`;
+
+                // On mobile phones, open native share sheet (WhatsApp, Messenger, etc.)
+                if (navigator.share) {
+                    try {
+                        await navigator.share({
+                            title: 'Ajedrez del Papi Jhohan',
+                            text: `¡Entra a jugar ajedrez conmigo! Código: ${code}`,
+                            url: link
+                        });
+                        showToast('¡Invitación compartida!');
+                        return;
+                    } catch (e) {
+                        // User canceled or fallback to copy
+                    }
+                }
+
+                if (navigator.clipboard) {
                     navigator.clipboard.writeText(link).then(() => {
                         copyLinkBtn.classList.add('copied');
                         copyLinkBtn.querySelector('.copy-text').textContent = '¡Enlace Copiado!';
@@ -1055,10 +1170,12 @@ class App {
                             copyLinkBtn.querySelector('.copy-text').textContent = 'Copiar Enlace Directo';
                             copyLinkBtn.querySelector('.copy-icon').textContent = '🔗';
                         }, 2000);
-                        showToast('¡Enlace de invitación copiado! Tu amigo puede unirse con 1 clic.');
+                        showToast('¡Enlace copiado! Pégaselo a tu amigo para que entre con 1 toque.');
                     }).catch(() => {
-                        showToast('Enlace: ' + link);
+                        prompt('Copia este enlace para tu amigo:', link);
                     });
+                } else {
+                    prompt('Copia este enlace para tu amigo:', link);
                 }
             });
         }
@@ -1145,13 +1262,20 @@ class App {
         this.clearErrors();
         this.isLocalMode = false;
         this.ui.allowBothColors = false;
+
+        const clean = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+        if (clean.length < 4) {
+            this.showError('join', 'Ingresa un código válido de al menos 4 caracteres');
+            return;
+        }
+
         const joinLoading = document.getElementById('join-loading');
         const joinBtn = document.getElementById('join-submit-btn');
         joinLoading.classList.remove('hidden');
         joinBtn.classList.add('hidden');
 
         try {
-            await this.mp.joinRoom(code);
+            await this.mp.joinRoom(clean);
             this.isCreator = false;
             this.startGame('black');
         } catch (err) {
