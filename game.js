@@ -396,12 +396,12 @@ class ChessUI {
 
         const playerAvatar = document.querySelector('.player-avatar-you');
         const opponentAvatar = document.querySelector('.opponent-avatar');
-        if (color === 'white') {
-            playerAvatar.textContent = '♔';
-            opponentAvatar.textContent = '♚';
+        if (typeof getPieceHTML === 'function') {
+            playerAvatar.innerHTML = getPieceHTML(color, 'K');
+            opponentAvatar.innerHTML = getPieceHTML(color === 'white' ? 'black' : 'white', 'K');
         } else {
-            playerAvatar.textContent = '♚';
-            opponentAvatar.textContent = '♔';
+            playerAvatar.textContent = color === 'white' ? '♔' : '♚';
+            opponentAvatar.textContent = color === 'white' ? '♚' : '♔';
         }
     }
 
@@ -538,8 +538,10 @@ class ChessUI {
         if (pieces.length === 0) return '';
         const sorted = [...pieces].sort((a, b) => PIECE_VALUES[b.type] - PIECE_VALUES[a.type]);
         return sorted.map(p => {
-            const symbol = PIECE_SYMBOLS[p.color][p.type];
-            return `<span class="captured-piece" title="${p.type}">${symbol}</span>`;
+            const pieceContent = (typeof getPieceHTML === 'function')
+                ? getPieceHTML(p.color, p.type)
+                : PIECE_SYMBOLS[p.color][p.type];
+            return `<span class="captured-piece" title="${p.type}">${pieceContent}</span>`;
         }).join('');
     }
 
