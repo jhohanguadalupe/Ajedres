@@ -363,6 +363,34 @@ class ChessEngine {
         if (this.moveHistory.length === 0) return null;
         return this.moveHistory[this.moveHistory.length - 1];
     }
+
+    getState() {
+        return {
+            board: JSON.parse(JSON.stringify(this.board)),
+            currentTurn: this.currentTurn,
+            moveHistory: JSON.parse(JSON.stringify(this.moveHistory)),
+            capturedPieces: JSON.parse(JSON.stringify(this.capturedPieces)),
+            castlingRights: { ...this.castlingRights },
+            enPassantTarget: this.enPassantTarget ? { ...this.enPassantTarget } : null,
+            gameOver: this.gameOver,
+            winner: this.winner
+        };
+    }
+
+    loadState(state) {
+        if (!state) return;
+        this.board = state.board;
+        this.currentTurn = state.currentTurn;
+        this.moveHistory = state.moveHistory || [];
+        this.capturedPieces = state.capturedPieces || { white: [], black: [] };
+        this.castlingRights = state.castlingRights || {
+            whiteKingSide: true, whiteQueenSide: true,
+            blackKingSide: true, blackQueenSide: true
+        };
+        this.enPassantTarget = state.enPassantTarget || null;
+        this.gameOver = !!state.gameOver;
+        this.winner = state.winner || null;
+    }
 }
 
 
@@ -650,7 +678,68 @@ class ChessUI {
         document.getElementById('disconnect-modal').classList.remove('hidden');
     }
 
+    showDisconnectWaiting(seconds, onTimeout) {
+        const modal = document.getElementById('disconnect-modal');
+        const title = document.getElementById('disconnect-title');
+        const msg = document.getElementById('disconnect-message');
+        const timer = document.getElementById('disconnect-timer');
+        const spinner = document.getElementById('disconnect-spinner');
+        const icon = document.getElementById('disconnect-icon');
+
+        title.textContent = 'Oponente Desconectado';
+        msg.textContent = 'Tu oponente perdió la conexión. Esperando a que se reincorpore...';
+        icon.textContent = '⏳';
+        spinner.classList.remove('hidden');
+
+        let remaining = seconds;
+        timer.textContent = `Tiempo de espera: ${remaining}s`;
+        modal.classList.remove('hidden');
+
+        if (this._disconnectInterval) clearInterval(this._disconnectInterval);
+        this._disconnectInterval = setInterval(() => {
+            remaining--;
+            if (remaining > 0) {
+                timer.textContent = `Tiempo de espera: ${remaining}s`;
+            } else {
+                clearInterval(this._disconnectInterval);
+                this._disconnectInterval = null;
+                title.textContent = 'Tiempo Agotado';
+                msg.textContent = 'El oponente no se reincorporó a la partida.';
+                spinner.classList.add('hidden');
+                icon.textContent = '🔌';
+                timer.textContent = '';
+                if (onTimeout) onTimeout();
+            }
+        }, 1000);
+    }
+
+    hideDisconnectModal() {
+        if (this._disconnectInterval) {
+            clearInterval(this._disconnectInterval);
+            this._disconnectInterval = null;
+        }
+        document.getElementById('disconnect-modal').classList.add('hidden');
+    }
+
+    showRejoinBanner(roomCode) {
+        const banner = document.getElementById('rejoin-banner');
+        const codeEl = document.getElementById('rejoin-code');
+        if (banner && codeEl) {
+            codeEl.textContent = roomCode;
+            banner.classList.remove('hidden');
+        }
+    }
+
+    hideRejoinBanner() {
+        const banner = document.getElementById('rejoin-banner');
+        if (banner) banner.classList.add('hidden');
+    }
+
     hideModals() {
+        if (this._disconnectInterval) {
+            clearInterval(this._disconnectInterval);
+            this._disconnectInterval = null;
+        }
         document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
     }
 }
@@ -710,16 +799,16 @@ class MultiplayerManager {
         return code;
     }
 
-    createRoom() {
+    createRoom(existingCode = null) {
         return new Promise((resolve, reject) => {
             this.destroy();
-            this.roomCode = this.generateRoomCode();
+            this.roomCode = existingCode || this.generateRoomCode();
             const peerId = 'ajedrez-papi-jhohan-' + this.roomCode;
 
             this.peer = new Peer(peerId, PEER_CONFIG);
 
             this.peer.on('open', (id) => {
-                console.log('Room created with code:', this.roomCode);
+                console.log('Room open with code:', this.roomCode);
                 resolve(this.roomCode);
             });
 
@@ -741,9 +830,17 @@ class MultiplayerManager {
             this.peer.on('error', (err) => {
                 console.error('Host peer error:', err);
                 if (err.type === 'unavailable-id') {
-                    // Code collision, try again
-                    this.destroy();
-                    this.createRoom().then(resolve).catch(reject);
+                    if (existingCode) {
+                        // Previous peer may still be lingering on broker; retry after brief delay
+                        setTimeout(() => {
+                            this.destroy();
+                            this.createRoom(existingCode).then(resolve).catch(reject);
+                        }, 1200);
+                    } else {
+                        // Code collision, try again
+                        this.destroy();
+                        this.createRoom().then(resolve).catch(reject);
+                    }
                 } else {
                     reject(err);
                 }
@@ -1026,6 +1123,41 @@ class SoundEffects {
     }
 }
 
+// ==================== SESSION PERSISTENCE (REJOIN ACCIDENTAL DISCONNECT) ====================
+const SESSION_KEY = 'ajedrez_papi_session';
+
+function saveGameSession(data) {
+    try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+            ...data,
+            savedAt: Date.now()
+        }));
+    } catch (e) {}
+}
+
+function getGameSession() {
+    try {
+        const raw = sessionStorage.getItem(SESSION_KEY);
+        if (!raw) return null;
+        const data = JSON.parse(raw);
+        // Valid for up to 45 minutes
+        if (Date.now() - data.savedAt > 45 * 60 * 1000) {
+            clearGameSession();
+            return null;
+        }
+        return data;
+    } catch (e) {
+        return null;
+    }
+}
+
+function clearGameSession() {
+    try {
+        sessionStorage.removeItem(SESSION_KEY);
+    } catch (e) {}
+}
+
+
 // ==================== APP CONTROLLER ====================
 class App {
     constructor() {
@@ -1038,12 +1170,23 @@ class App {
         this.isLocalMode = false;
         this.gameActive = false;
         this.pendingPromotion = null;
+        this.guestProbeInterval = null;
     }
 
     init() {
         this.setupMenuListeners();
         this.setupGameListeners();
+        this.checkActiveSession();
         this.checkUrlForRoom();
+    }
+
+    checkActiveSession() {
+        const session = getGameSession();
+        if (session && session.roomCode && session.engineState && !session.engineState.gameOver) {
+            this.ui.showRejoinBanner(session.roomCode);
+        } else {
+            this.ui.hideRejoinBanner();
+        }
     }
 
     checkUrlForRoom() {
@@ -1053,6 +1196,13 @@ class App {
             if (roomParam) {
                 const clean = roomParam.toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
                 if (clean.length >= 4) {
+                    const session = getGameSession();
+                    if (session && session.roomCode === clean && !session.engineState.gameOver) {
+                        showToast('Reincorporándote a tu partida...', 2500);
+                        setTimeout(() => this.handleRejoin(), 400);
+                        return;
+                    }
+
                     this.ui.showScreen('join-room-screen');
                     const input = document.getElementById('join-code-input');
                     input.value = clean;
@@ -1074,6 +1224,23 @@ class App {
                 const isEnabled = this.sound.toggle();
                 soundIcon.textContent = isEnabled ? '🔊' : '🔇';
                 showToast(isEnabled ? 'Sonido activado' : 'Sonido silenciado');
+            });
+        }
+
+        // Rejoin banner actions
+        const rejoinBtn = document.getElementById('rejoin-btn');
+        if (rejoinBtn) {
+            rejoinBtn.addEventListener('click', () => {
+                this.handleRejoin();
+            });
+        }
+
+        const rejoinDiscardBtn = document.getElementById('rejoin-discard-btn');
+        if (rejoinDiscardBtn) {
+            rejoinDiscardBtn.addEventListener('click', () => {
+                clearGameSession();
+                this.ui.hideRejoinBanner();
+                showToast('Partida anterior descartada');
             });
         }
 
@@ -1185,6 +1352,7 @@ class App {
             this.mp.destroy();
             this.ui.showScreen('menu-screen');
             this.clearErrors();
+            this.checkActiveSession();
         });
 
         document.getElementById('back-btn-join').addEventListener('click', () => {
@@ -1192,6 +1360,7 @@ class App {
             this.ui.showScreen('menu-screen');
             this.clearErrors();
             document.getElementById('join-code-input').value = '';
+            this.checkActiveSession();
         });
 
         // Back to menu from modals
@@ -1212,6 +1381,8 @@ class App {
                     this.mp.send({ type: 'resign' });
                 }
                 this.gameActive = false;
+                clearGameSession();
+                this.ui.hideRejoinBanner();
                 this.sound.playDefeat();
                 this.ui.showGameOver('resign', this.playerColor, this.isLocalMode);
             }
@@ -1227,13 +1398,121 @@ class App {
             this.handleRemoteData(data);
         });
 
-        // Multiplayer disconnect
+        // Multiplayer disconnect with auto-recovery
         this.mp.onDisconnected(() => {
             if (this.gameActive && !this.isLocalMode) {
-                this.gameActive = false;
-                this.ui.showDisconnect();
+                console.log('Opponent connection dropped. Waiting for rejoin...');
+                this.ui.showDisconnectWaiting(90, () => {
+                    showToast('El oponente no se reincorporó.');
+                });
+
+                // If this is Guest, start background probe to reconnect to Host
+                if (!this.isCreator && this.mp.roomCode) {
+                    this.startGuestAutoReconnectProbe(this.mp.roomCode);
+                }
             }
         });
+    }
+
+    startGuestAutoReconnectProbe(roomCode) {
+        this.stopGuestProbe();
+        let attempts = 0;
+        this.guestProbeInterval = setInterval(async () => {
+            if (!this.gameActive || (this.mp.conn && this.mp.conn.open)) {
+                this.stopGuestProbe();
+                return;
+            }
+            attempts++;
+            if (attempts > 25) {
+                this.stopGuestProbe();
+                return;
+            }
+            console.log('Guest auto-probe reconnect, attempt:', attempts);
+            try {
+                await this.mp.joinRoom(roomCode);
+                this.stopGuestProbe();
+                this.mp.send({
+                    type: '__rejoin_request__',
+                    role: 'guest',
+                    moveCount: this.engine.moveHistory.length
+                });
+            } catch (e) {
+                // Host not reconnected yet; keep probing
+            }
+        }, 3500);
+    }
+
+    stopGuestProbe() {
+        if (this.guestProbeInterval) {
+            clearInterval(this.guestProbeInterval);
+            this.guestProbeInterval = null;
+        }
+    }
+
+    async handleRejoin() {
+        const session = getGameSession();
+        if (!session || !session.roomCode) {
+            this.ui.hideRejoinBanner();
+            return;
+        }
+
+        this.stopGuestProbe();
+
+        // 1. Immediately restore local board and turn state
+        this.engine.loadState(session.engineState);
+        this.isCreator = session.isCreator;
+        this.playerColor = session.playerColor;
+        this.isLocalMode = false;
+        this.gameActive = true;
+        this.pendingPromotion = null;
+
+        this.ui.setPlayerColor(this.playerColor);
+        this.ui.clearSelection();
+        this.ui.showScreen('game-screen');
+        this.ui.renderBoard(this.engine);
+        this.ui.updateTurnIndicator(this.engine);
+        this.ui.updateCapturedPieces(this.engine);
+        this.ui.addMoveToHistory(this.engine);
+        this.ui.hideRejoinBanner();
+
+        showToast('Reincorporándote a la sala ' + session.roomCode + '...', 3500);
+
+        // 2. Re-establish WebRTC connection
+        try {
+            if (this.isCreator) {
+                // Host reclaims room ID
+                await this.mp.createRoom(session.roomCode);
+                this.ui.showDisconnectWaiting(90, () => {
+                    showToast('Esperando a que tu oponente se reincorpore...');
+                });
+
+                this.mp.onConnected(() => {
+                    this.ui.hideDisconnectModal();
+                    // Send full synchronized state to guest
+                    this.mp.send({
+                        type: '__sync_full_state__',
+                        state: this.engine.getState(),
+                        role: 'host'
+                    });
+                    showToast('¡Tu oponente está conectado!');
+                    this.sound.playMove();
+                });
+            } else {
+                // Guest connects to Host
+                this.ui.showDisconnectWaiting(60, () => {
+                    showToast('Esperando a que el anfitrión abra la sala.');
+                });
+                await this.mp.joinRoom(session.roomCode);
+                this.mp.send({
+                    type: '__rejoin_request__',
+                    role: 'guest',
+                    moveCount: this.engine.moveHistory.length
+                });
+            }
+        } catch (err) {
+            console.error('Error rejoining room:', err);
+            showToast('Esperando que el otro jugador se conecte...');
+        }
     }
 
     async handleCreateRoom() {
@@ -1292,6 +1571,8 @@ class App {
         this.engine.reset();
         this.gameActive = true;
         this.pendingPromotion = null;
+        this.stopGuestProbe();
+        clearGameSession();
 
         this.ui.setPlayerColor('white');
         document.getElementById('opponent-name').textContent = 'Negras (Jugador 2)';
@@ -1314,7 +1595,9 @@ class App {
         this.engine.reset();
         this.gameActive = true;
         this.pendingPromotion = null;
+        this.stopGuestProbe();
 
+        this.ui.hideDisconnectModal();
         this.ui.setPlayerColor(color);
         this.ui.clearSelection();
         this.ui.showScreen('game-screen');
@@ -1323,6 +1606,15 @@ class App {
         this.ui.updateCapturedPieces(this.engine);
 
         document.getElementById('moves-list').innerHTML = '';
+
+        // Persist session
+        saveGameSession({
+            roomCode: this.mp.roomCode,
+            isCreator: this.isCreator,
+            playerColor: this.playerColor,
+            isLocalMode: false,
+            engineState: this.engine.getState()
+        });
 
         showToast(`¡Partida iniciada! Juegas con las ${color === 'white' ? 'blancas' : 'negras'}`);
     }
@@ -1389,9 +1681,22 @@ class App {
         this.ui.updateCapturedPieces(this.engine);
         this.ui.addMoveToHistory(this.engine);
 
+        // Update persistent session
+        if (!this.isLocalMode) {
+            saveGameSession({
+                roomCode: this.mp.roomCode,
+                isCreator: this.isCreator,
+                playerColor: this.playerColor,
+                isLocalMode: false,
+                engineState: this.engine.getState()
+            });
+        }
+
         // Check game over
         if (result.gameOver) {
             this.gameActive = false;
+            clearGameSession();
+            this.ui.hideRejoinBanner();
             setTimeout(() => {
                 this.ui.showGameOver(result.winner, this.playerColor, this.isLocalMode);
             }, 700);
@@ -1399,12 +1704,48 @@ class App {
     }
 
     handleRemoteData(data) {
+        if (!data) return;
+
         if (data.type === 'move') {
             this.handleRemoteMove(data);
         } else if (data.type === 'resign') {
             this.gameActive = false;
+            clearGameSession();
+            this.ui.hideRejoinBanner();
             this.sound.playVictory();
             this.ui.showGameOver('opponent-resign', this.playerColor, false);
+        } else if (data.type === '__rejoin_request__') {
+            // Opponent just rejoined! Send full authoritative state
+            console.log('Opponent requested rejoin sync. Sending current state...');
+            this.ui.hideDisconnectModal();
+            this.mp.send({
+                type: '__sync_full_state__',
+                state: this.engine.getState(),
+                role: this.isCreator ? 'host' : 'guest'
+            });
+            showToast('¡Tu oponente se ha reincorporado a la partida!', 3500);
+            this.sound.playMove();
+        } else if (data.type === '__sync_full_state__') {
+            // We just rejoined and received the synchronized state
+            console.log('Received full state synchronization');
+            this.stopGuestProbe();
+            this.engine.loadState(data.state);
+            this.ui.renderBoard(this.engine);
+            this.ui.updateTurnIndicator(this.engine);
+            this.ui.updateCapturedPieces(this.engine);
+            this.ui.addMoveToHistory(this.engine);
+            this.ui.hideDisconnectModal();
+            this.ui.hideRejoinBanner();
+            showToast('¡Partida sincronizada! Sigues jugando en tu turno/espera.', 3500);
+            this.sound.playMove();
+
+            saveGameSession({
+                roomCode: this.mp.roomCode,
+                isCreator: this.isCreator,
+                playerColor: this.playerColor,
+                isLocalMode: false,
+                engineState: this.engine.getState()
+            });
         }
     }
 
@@ -1437,9 +1778,20 @@ class App {
         this.ui.updateCapturedPieces(this.engine);
         this.ui.addMoveToHistory(this.engine);
 
+        // Update persistent session
+        saveGameSession({
+            roomCode: this.mp.roomCode,
+            isCreator: this.isCreator,
+            playerColor: this.playerColor,
+            isLocalMode: false,
+            engineState: this.engine.getState()
+        });
+
         // Check game over
         if (result.gameOver) {
             this.gameActive = false;
+            clearGameSession();
+            this.ui.hideRejoinBanner();
             setTimeout(() => {
                 this.ui.showGameOver(result.winner, this.playerColor, false);
             }, 700);
@@ -1463,10 +1815,13 @@ class App {
     backToMenu() {
         this.gameActive = false;
         this.isLocalMode = false;
+        this.stopGuestProbe();
+        clearGameSession();
         this.mp.destroy();
         this.ui.hideModals();
         this.ui.showScreen('menu-screen');
         this.clearErrors();
+        this.checkActiveSession();
         document.getElementById('join-code-input').value = '';
         document.getElementById('join-loading').classList.add('hidden');
         document.getElementById('join-submit-btn').classList.remove('hidden');

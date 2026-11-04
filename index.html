@@ -21,6 +21,21 @@
 
     <!-- ============ MENU SCREEN ============ -->
     <div id="menu-screen" class="screen active">
+        <!-- Rejoin Banner if there was an active game -->
+        <div id="rejoin-banner" class="rejoin-banner hidden">
+            <div class="rejoin-info">
+                <span class="rejoin-icon">⚔️</span>
+                <div class="rejoin-text-wrap">
+                    <span class="rejoin-title">Partida en curso detectada</span>
+                    <span class="rejoin-sub">Sala: <strong id="rejoin-code">------</strong></span>
+                </div>
+            </div>
+            <div class="rejoin-actions">
+                <button id="rejoin-btn" class="rejoin-action-btn">Reincorporarse</button>
+                <button id="rejoin-discard-btn" class="rejoin-discard-btn" title="Descartar partida">✕</button>
+            </div>
+        </div>
+
         <div class="menu-container">
             <div class="crown-icon">♛</div>
             <h1 class="main-title">
@@ -203,13 +218,17 @@
     <div id="disconnect-modal" class="modal hidden">
         <div class="modal-overlay"></div>
         <div class="modal-content">
-            <div class="game-over-icon">🔌</div>
-            <h2>Oponente Desconectado</h2>
-            <p>Tu oponente se ha desconectado de la partida.</p>
-            <button id="disconnect-menu-btn" class="menu-btn primary">
+            <div class="game-over-icon" id="disconnect-icon">⏳</div>
+            <h2 id="disconnect-title">Oponente Desconectado</h2>
+            <p id="disconnect-message">Tu oponente perdió la conexión. Esperando a que se reincorpore...</p>
+            <div class="spinner" id="disconnect-spinner">
+                <div class="spinner-piece">♛</div>
+            </div>
+            <p class="waiting-hint" id="disconnect-timer">Tiempo de espera: 60s</p>
+            <button id="disconnect-menu-btn" class="menu-btn secondary" style="margin-top: 18px; justify-content: center; width: 100%;">
                 <span class="btn-icon">🏠</span>
                 <span class="btn-text">
-                    <span class="btn-title">Volver al Menú</span>
+                    <span class="btn-title">Abandonar al Menú</span>
                 </span>
             </button>
         </div>

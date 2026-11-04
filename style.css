@@ -146,6 +146,108 @@ body {
     width: 100%;
 }
 
+/* Rejoin Banner */
+.rejoin-banner {
+    position: absolute;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 90%;
+    max-width: 520px;
+    background: linear-gradient(135deg, rgba(230, 168, 23, 0.15), rgba(18, 18, 31, 0.95));
+    border: 1px solid rgba(255, 215, 0, 0.35);
+    border-radius: var(--radius-md);
+    padding: 12px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    box-shadow: var(--shadow-md), 0 0 25px rgba(255, 215, 0, 0.2);
+    backdrop-filter: blur(12px);
+    z-index: 10;
+    animation: bannerSlideDown 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes bannerSlideDown {
+    from { opacity: 0; transform: translate(-50%, -20px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.rejoin-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.rejoin-icon {
+    font-size: 1.5rem;
+}
+
+.rejoin-text-wrap {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+}
+
+.rejoin-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--gold-light);
+}
+
+.rejoin-sub {
+    font-size: 0.75rem;
+    color: var(--text-secondary);
+}
+
+.rejoin-sub strong {
+    color: var(--gold);
+    letter-spacing: 1px;
+}
+
+.rejoin-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.rejoin-action-btn {
+    padding: 8px 16px;
+    background: linear-gradient(135deg, var(--gold-dark), var(--gold));
+    color: #1a1a1a;
+    border: none;
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+    font-size: 0.85rem;
+    cursor: pointer;
+    transition: var(--transition);
+}
+
+.rejoin-action-btn:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 0 15px rgba(255, 215, 0, 0.4);
+}
+
+.rejoin-discard-btn {
+    width: 28px;
+    height: 28px;
+    background: rgba(255, 255, 255, 0.08);
+    border: none;
+    border-radius: 50%;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    transition: var(--transition);
+}
+
+.rejoin-discard-btn:hover {
+    background: rgba(244, 67, 54, 0.2);
+    color: var(--error);
+}
+
 .crown-icon {
     font-size: 72px;
     margin-bottom: 10px;
