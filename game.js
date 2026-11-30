@@ -767,10 +767,24 @@ class MultiplayerManager {
         this.conn = null;
         this.roomCode = null;
         this.heartbeatInterval = null;
+        this.brokerKeepAlive = null;
         this.onConnectedCallback = null;
         this.onDataCallback = null;
         this.onDisconnectedCallback = null;
         this.onErrorCallback = null;
+
+        // Auto-reconnect to broker when mobile tab wakes up or regains focus
+        window.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && this.peer && !this.peer.destroyed && this.peer.disconnected) {
+                console.log('Tab became visible, reconnecting peer broker...');
+                try { this.peer.reconnect(); } catch (e) {}
+            }
+        });
+        window.addEventListener('focus', () => {
+            if (this.peer && !this.peer.destroyed && this.peer.disconnected) {
+                try { this.peer.reconnect(); } catch (e) {}
+            }
+        });
     }
 
     generateRoomCode() {
@@ -791,8 +805,16 @@ class MultiplayerManager {
             this.peer = new Peer(peerId, PEER_CONFIG);
 
             this.peer.on('open', (id) => {
-                console.log('Room open with code:', this.roomCode);
+                console.log('Room open and registered on broker:', this.roomCode);
+                this.startBrokerKeepAlive();
                 resolve(this.roomCode);
+            });
+
+            this.peer.on('disconnected', () => {
+                console.warn('Host disconnected from broker; auto-reconnecting...');
+                if (this.peer && !this.peer.destroyed) {
+                    try { this.peer.reconnect(); } catch (e) {}
+                }
             });
 
             this.peer.on('connection', (conn) => {
@@ -816,7 +838,7 @@ class MultiplayerManager {
                         setTimeout(() => {
                             this.destroy();
                             this.createRoom(existingCode).then(resolve).catch(reject);
-                        }, 1000);
+                        }, 1200);
                     } else {
                         this.destroy();
                         this.createRoom().then(resolve).catch(reject);
@@ -830,83 +852,117 @@ class MultiplayerManager {
 
     joinRoom(code, onProgress = null) {
         return new Promise((resolve, reject) => {
-            this.destroy();
-            this.roomCode = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
-            if (this.roomCode.length < 4) {
+            const cleanCode = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+            if (cleanCode.length < 4) {
                 return reject(new Error('El código debe tener al menos 4 caracteres.'));
             }
 
-            const targetId = 'ajedrez-papi-jhohan-' + this.roomCode;
+            this.destroy();
+            this.roomCode = cleanCode;
+
+            const targetId = 'ajedrez-papi-jhohan-' + cleanCode;
             this.peer = new Peer(undefined, PEER_CONFIG);
 
             let isResolved = false;
-            let retryTimer = null;
-            let attempt = 0;
-            const maxAttempts = 15;
+            let currentAttempt = 0;
+            const maxAttempts = 8;
+            let connectionTimeout = null;
 
-            const tryConnect = () => {
-                if (isResolved || !this.peer || this.peer.destroyed) return;
-                attempt++;
-                if (onProgress) {
-                    onProgress(attempt, maxAttempts);
+            this.peer.on('disconnected', () => {
+                if (this.peer && !this.peer.destroyed) {
+                    try { this.peer.reconnect(); } catch (e) {}
                 }
+            });
 
-                console.log(`Guest attempting connection (attempt ${attempt}/${maxAttempts}) to:`, targetId);
-                
+            const cleanupAndReject = (errMsg) => {
+                if (!isResolved) {
+                    isResolved = true;
+                    if (connectionTimeout) clearTimeout(connectionTimeout);
+                    this.destroy();
+                    reject(new Error(errMsg));
+                }
+            };
+
+            const attemptConnect = () => {
+                if (isResolved || !this.peer || this.peer.destroyed) return;
+                currentAttempt++;
+
+                if (onProgress) {
+                    onProgress(currentAttempt, maxAttempts);
+                }
+                console.log(`Guest attempting connection (${currentAttempt}/${maxAttempts}) to:`, targetId);
+
+                // Give each WebRTC attempt 4.5 seconds to establish candidate pairing
                 try {
-                    if (this.conn) {
-                        try { this.conn.close(); } catch (e) {}
-                    }
-
-                    this.conn = this.peer.connect(targetId, { reliable: true });
+                    this.conn = this.peer.connect(targetId, {
+                        reliable: true
+                    });
 
                     this.conn.on('open', () => {
-                        console.log('Guest: Data connection established!');
+                        console.log('Guest: Connection successfully opened with host!');
                         if (!isResolved) {
                             isResolved = true;
-                            if (retryTimer) clearTimeout(retryTimer);
+                            if (connectionTimeout) clearTimeout(connectionTimeout);
                             this.setupConnection();
                             resolve();
                         }
                     });
 
                     this.conn.on('error', (err) => {
-                        console.warn('Guest conn attempt error:', err);
+                        console.warn('Guest connection candidate error:', err);
                     });
                 } catch (e) {
-                    console.warn('Connect error:', e);
+                    console.warn('Error starting connect:', e);
                 }
 
-                if (attempt < maxAttempts) {
-                    retryTimer = setTimeout(tryConnect, 1500);
-                } else {
-                    retryTimer = setTimeout(() => {
+                if (currentAttempt < maxAttempts) {
+                    connectionTimeout = setTimeout(() => {
                         if (!isResolved) {
-                            isResolved = true;
-                            this.destroy();
-                            reject(new Error('No se pudo conectar a la sala ' + this.roomCode + '. Asegúrate de que el creador tenga la sala abierta.'));
+                            attemptConnect();
                         }
-                    }, 2500);
+                    }, 4500);
+                } else {
+                    connectionTimeout = setTimeout(() => {
+                        cleanupAndReject(`No se pudo conectar a la sala ${cleanCode}. Asegúrate de que el creador tenga la sala abierta en su pantalla.`);
+                    }, 5000);
                 }
             };
 
             this.peer.on('open', () => {
-                tryConnect();
+                attemptConnect();
             });
 
             this.peer.on('error', (err) => {
                 console.warn('Guest peer error event:', err.type, err.message);
-                // Si el host aún no está listo, seguir intentando en tryConnect en vez de abortar inmediatamente
                 if (err.type === 'peer-unavailable') {
-                    // No abortar, el reintento programado lo volverá a intentar
-                } else if (!isResolved && attempt >= maxAttempts) {
-                    isResolved = true;
-                    if (retryTimer) clearTimeout(retryTimer);
-                    this.destroy();
-                    reject(new Error('Error de conexión: ' + (err.message || err.type)));
+                    // Host may still be registering on signaling server or backgrounded; retry if attempts remain
+                    if (currentAttempt >= maxAttempts) {
+                        cleanupAndReject(`Sala ${cleanCode} no encontrada. Verifica que tu amigo tenga la pantalla "Crear Sala" activa.`);
+                    }
+                } else if (!isResolved && currentAttempt >= maxAttempts) {
+                    cleanupAndReject('Error de conexión: ' + (err.message || err.type));
                 }
             });
         });
+    }
+
+    startBrokerKeepAlive() {
+        this.stopBrokerKeepAlive();
+        this.brokerKeepAlive = setInterval(() => {
+            if (this.peer && !this.peer.destroyed) {
+                if (this.peer.disconnected) {
+                    console.log('Broker keepalive: peer was disconnected, reconnecting...');
+                    try { this.peer.reconnect(); } catch (e) {}
+                }
+            }
+        }, 8000);
+    }
+
+    stopBrokerKeepAlive() {
+        if (this.brokerKeepAlive) {
+            clearInterval(this.brokerKeepAlive);
+            this.brokerKeepAlive = null;
+        }
     }
 
     setupConnection() {
@@ -993,6 +1049,7 @@ class MultiplayerManager {
 
     destroy() {
         this.stopHeartbeat();
+        this.stopBrokerKeepAlive();
         if (this.conn) {
             try { this.conn.close(); } catch (e) {}
             this.conn = null;
