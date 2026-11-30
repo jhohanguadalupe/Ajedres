@@ -745,36 +745,19 @@ class ChessUI {
 }
 
 
-// ==================== MULTIPLAYER MANAGER (WEBRTC + STUN/TURN) ====================
+// ==================== MULTIPLAYER MANAGER (WEBRTC + STUN) ====================
 const PEER_CONFIG = {
     debug: 1,
     config: {
         iceServers: [
-            // Public Google STUN servers
             { urls: 'stun:stun.l.google.com:19302' },
             { urls: 'stun:stun1.l.google.com:19302' },
             { urls: 'stun:stun2.l.google.com:19302' },
             { urls: 'stun:stun3.l.google.com:19302' },
             { urls: 'stun:stun4.l.google.com:19302' },
-            // Cloudflare STUN server
-            { urls: 'stun:stun.cloudflare.com:3478' },
-            // Mozilla STUN
-            { urls: 'stun:stun.services.mozilla.com' },
-            // Free Open Relay Project TURN Servers (Metered)
-            // Essential for Mobile 4G/5G <-> PC symmetric NAT traversal!
-            {
-                urls: [
-                    'turn:openrelay.metered.ca:80',
-                    'turn:openrelay.metered.ca:443',
-                    'turn:openrelay.metered.ca:443?transport=tcp'
-                ],
-                username: 'openrelayproject',
-                credential: 'openrelayproject'
-            }
+            { urls: 'stun:stun.cloudflare.com:3478' }
         ],
-        sdpSemantics: 'unified-plan',
-        iceTransportPolicy: 'all',
-        iceCandidatePoolSize: 10
+        sdpSemantics: 'unified-plan'
     }
 };
 
@@ -816,7 +799,6 @@ class MultiplayerManager {
                 console.log('Host: incoming guest connection');
                 this.conn = conn;
 
-                // CRITICAL: Must wait for conn open event before starting game
                 conn.on('open', () => {
                     console.log('Host: Data connection established and ready');
                     this.setupConnection();
@@ -831,13 +813,11 @@ class MultiplayerManager {
                 console.error('Host peer error:', err);
                 if (err.type === 'unavailable-id') {
                     if (existingCode) {
-                        // Previous peer may still be lingering on broker; retry after brief delay
                         setTimeout(() => {
                             this.destroy();
                             this.createRoom(existingCode).then(resolve).catch(reject);
-                        }, 1200);
+                        }, 1000);
                     } else {
-                        // Code collision, try again
                         this.destroy();
                         this.createRoom().then(resolve).catch(reject);
                     }
@@ -848,7 +828,7 @@ class MultiplayerManager {
         });
     }
 
-    joinRoom(code) {
+    joinRoom(code, onProgress = null) {
         return new Promise((resolve, reject) => {
             this.destroy();
             this.roomCode = (code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
@@ -860,48 +840,70 @@ class MultiplayerManager {
             this.peer = new Peer(undefined, PEER_CONFIG);
 
             let isResolved = false;
-            const connectionTimeout = setTimeout(() => {
-                if (!isResolved) {
-                    isResolved = true;
-                    this.destroy();
-                    reject(new Error('Tiempo de espera agotado. Verifica el código y que tu amigo tenga la sala abierta.'));
+            let retryTimer = null;
+            let attempt = 0;
+            const maxAttempts = 15;
+
+            const tryConnect = () => {
+                if (isResolved || !this.peer || this.peer.destroyed) return;
+                attempt++;
+                if (onProgress) {
+                    onProgress(attempt, maxAttempts);
                 }
-            }, 25000);
+
+                console.log(`Guest attempting connection (attempt ${attempt}/${maxAttempts}) to:`, targetId);
+                
+                try {
+                    if (this.conn) {
+                        try { this.conn.close(); } catch (e) {}
+                    }
+
+                    this.conn = this.peer.connect(targetId, { reliable: true });
+
+                    this.conn.on('open', () => {
+                        console.log('Guest: Data connection established!');
+                        if (!isResolved) {
+                            isResolved = true;
+                            if (retryTimer) clearTimeout(retryTimer);
+                            this.setupConnection();
+                            resolve();
+                        }
+                    });
+
+                    this.conn.on('error', (err) => {
+                        console.warn('Guest conn attempt error:', err);
+                    });
+                } catch (e) {
+                    console.warn('Connect error:', e);
+                }
+
+                if (attempt < maxAttempts) {
+                    retryTimer = setTimeout(tryConnect, 1500);
+                } else {
+                    retryTimer = setTimeout(() => {
+                        if (!isResolved) {
+                            isResolved = true;
+                            this.destroy();
+                            reject(new Error('No se pudo conectar a la sala ' + this.roomCode + '. Asegúrate de que el creador tenga la sala abierta.'));
+                        }
+                    }, 2500);
+                }
+            };
 
             this.peer.on('open', () => {
-                console.log('Guest peer ready, connecting to host:', targetId);
-                this.conn = this.peer.connect(targetId, { reliable: true });
-
-                this.conn.on('open', () => {
-                    console.log('Guest: Data connection established and ready');
-                    if (!isResolved) {
-                        isResolved = true;
-                        clearTimeout(connectionTimeout);
-                        this.setupConnection();
-                        resolve();
-                    }
-                });
-
-                this.conn.on('error', (err) => {
-                    console.error('Guest connection error:', err);
-                    if (!isResolved) {
-                        isResolved = true;
-                        clearTimeout(connectionTimeout);
-                        reject(new Error('Error al conectar con la sala. Verifica el código.'));
-                    }
-                });
+                tryConnect();
             });
 
             this.peer.on('error', (err) => {
-                console.error('Guest peer error:', err);
-                if (!isResolved) {
+                console.warn('Guest peer error event:', err.type, err.message);
+                // Si el host aún no está listo, seguir intentando en tryConnect en vez de abortar inmediatamente
+                if (err.type === 'peer-unavailable') {
+                    // No abortar, el reintento programado lo volverá a intentar
+                } else if (!isResolved && attempt >= maxAttempts) {
                     isResolved = true;
-                    clearTimeout(connectionTimeout);
-                    if (err.type === 'peer-unavailable') {
-                        reject(new Error('Sala no encontrada. Asegúrate de que tu amigo haya presionado Crear Sala y la tenga abierta.'));
-                    } else {
-                        reject(new Error('Error de conexión: ' + (err.message || err.type)));
-                    }
+                    if (retryTimer) clearTimeout(retryTimer);
+                    this.destroy();
+                    reject(new Error('Error de conexión: ' + (err.message || err.type)));
                 }
             });
         });
@@ -1550,17 +1552,23 @@ class App {
 
         const joinLoading = document.getElementById('join-loading');
         const joinBtn = document.getElementById('join-submit-btn');
+        const loadingText = joinLoading.querySelector('p') || joinLoading;
+        const originalText = loadingText.textContent;
         joinLoading.classList.remove('hidden');
         joinBtn.classList.add('hidden');
 
         try {
-            await this.mp.joinRoom(clean);
+            await this.mp.joinRoom(clean, (attempt, max) => {
+                loadingText.textContent = `Buscando sala ${clean}... (Intento ${attempt}/${max})`;
+            });
             this.isCreator = false;
             this.startGame('black');
         } catch (err) {
             this.showError('join', err.message || 'Error al unirse a la sala');
             joinLoading.classList.add('hidden');
             joinBtn.classList.remove('hidden');
+        } finally {
+            loadingText.textContent = originalText;
         }
     }
 

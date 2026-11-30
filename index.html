@@ -237,7 +237,12 @@
     <!-- ============ NOTIFICATION TOAST ============ -->
     <div id="toast" class="toast hidden"></div>
 
-    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <script src="peerjs.min.js"></script>
+    <script>
+        if (typeof Peer === 'undefined') {
+            document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"><\\/script>');
+        }
+    </script>
     <script src="pieces.js"></script>
     <script src="game.js"></script>
 </body>
