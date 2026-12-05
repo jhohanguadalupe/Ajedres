@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ajedrez del Papi Jhohan</title>
+    <meta name="description" content="Juega ajedrez online con tus amigos - Ajedrez del Papi Jhohan">
+    <meta name="theme-color" content="#ffe600" id="theme-color-meta">
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♚</text></svg>">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=2.2">
+</head>
+<body class="theme-yellow">
+
+    <!-- ============ PARTICLES BACKGROUND ============ -->
+    <div id="particles-bg"></div>
+
+    <!-- Selector de color estilo página principal -->
+    <div class="chess-theme-bar" aria-label="Elegir color del tema">
+        <span class="chess-theme-label"><span aria-hidden="true">🎨</span> TEMA</span>
+        <div class="chess-theme-dots">
+            <button class="chess-theme-dot theme-dot-cyan" data-theme="theme-cyan" aria-label="Tema celeste" title="Celeste"></button>
+            <button class="chess-theme-dot theme-dot-purple" data-theme="theme-purple" aria-label="Tema violeta" title="Violeta"></button>
+            <button class="chess-theme-dot theme-dot-pink" data-theme="theme-pink" aria-label="Tema fucsia" title="Fucsia"></button>
+            <button class="chess-theme-dot theme-dot-green" data-theme="theme-green" aria-label="Tema verde" title="Verde"></button>
+            <button class="chess-theme-dot theme-dot-yellow" data-theme="theme-yellow" aria-label="Tema amarillo" title="Amarillo"></button>
+            <button class="chess-theme-dot theme-dot-red" data-theme="theme-red" aria-label="Tema rojo" title="Rojo"></button>
+            <button class="chess-theme-dot theme-dot-blue" data-theme="theme-blue" aria-label="Tema azul" title="Azul"></button>
+            <button class="chess-theme-dot theme-dot-orange" data-theme="theme-orange" aria-label="Tema naranja" title="Naranja"></button>
+        </div>
+    </div>
+
+    <!-- Sound Toggle Button -->
+    <button id="sound-toggle-btn" class="sound-btn" title="Activar/Desactivar Sonido">
+        <span id="sound-icon">🔊</span>
+    </button>
+
+    <!-- ============ MENU SCREEN ============ -->
+    <div id="menu-screen" class="screen active">
+        <!-- Rejoin Banner if there was an active game -->
+        <div id="rejoin-banner" class="rejoin-banner hidden">
+            <div class="rejoin-info">
+                <span class="rejoin-icon">⚔️</span>
+                <div class="rejoin-text-wrap">
+                    <span class="rejoin-title">Partida en curso detectada</span>
+                    <span class="rejoin-sub">Sala: <strong id="rejoin-code">------</strong></span>
+                </div>
+            </div>
+            <div class="rejoin-actions">
+                <button id="rejoin-btn" class="rejoin-action-btn">Reincorporarse</button>
+                <button id="rejoin-discard-btn" class="rejoin-discard-btn" title="Descartar partida">✕</button>
+            </div>
+        </div>
+
+        <div class="menu-container">
+            <div class="crown-icon">♛</div>
+            <h1 class="main-title">
+                <span class="title-line">BIENBENIDOS AL</span>
+                <span class="title-line accent">AJEDRES</span>
+                <span class="title-line">DEL PAPI JHOHAN</span>
+            </h1>
+            <div class="title-divider">
+                <span class="divider-piece">♜</span>
+                <span class="divider-line"></span>
+                <span class="divider-piece">♞</span>
+                <span class="divider-line"></span>
+                <span class="divider-piece">♝</span>
+            </div>
+            <aside class="main-site-promo" aria-label="Página principal de Jhohan Guadalupe">
+                <span class="main-site-promo-icon" aria-hidden="true">🌐</span>
+                <div class="main-site-promo-copy">
+                    <span class="main-site-promo-label">TAMBIÉN PUEDES VISITAR</span>
+                    <strong>Mi página principal</strong>
+                    <span>Redes sociales, proyectos y más.</span>
+                </div>
+                <a class="main-site-promo-link" href="https://jhohanguadalupe.pages.dev/" target="_blank" rel="noopener noreferrer">
+                    Visitar <span aria-hidden="true">↗</span>
+                </a>
+            </aside>
+            <div class="menu-buttons">
+                <button id="create-room-btn" class="menu-btn primary">
+                    <span class="btn-icon">⚔</span>
+                    <span class="btn-text">
+                        <span class="btn-title">Crear Sala</span>
+                        <span class="btn-subtitle">Genera un código o enlace para tu amigo</span>
+                    </span>
+                </button>
+                <button id="join-room-btn" class="menu-btn secondary">
+                    <span class="btn-icon">🤝</span>
+                    <span class="btn-text">
+                        <span class="btn-title">Unirse a Sala</span>
+                        <span class="btn-subtitle">Ingresa el código de tu amigo</span>
+                    </span>
+                </button>
+                <button id="local-room-btn" class="menu-btn tertiary">
+                    <span class="btn-icon">♟</span>
+                    <span class="btn-text">
+                        <span class="btn-title">Jugar en Este Dispositivo</span>
+                        <span class="btn-subtitle">2 Jugadores en la misma pantalla / Práctica</span>
+                    </span>
+                </button>
+            </div>
+            <button id="friends-menu-btn" class="menu-btn friends-menu-btn" aria-expanded="false" aria-controls="social-panel">
+                <span class="btn-icon">👥</span>
+                <span class="btn-text">
+                    <span class="btn-title">Amigos e invitaciones</span>
+                    <span class="btn-subtitle" id="account-summary">Inicia sesión para buscar amigos</span>
+                </span>
+                <span class="inbox-badge hidden" id="inbox-badge" aria-label="Notificaciones pendientes">0</span>
+            </button>
+            <section id="social-panel" class="social-panel hidden" aria-label="Cuenta y amigos">
+                <div id="auth-section">
+                    <h2>Tu cuenta</h2>
+                    <p class="social-help">Crea una cuenta o inicia sesión para agregar amigos y recibir invitaciones. La contraseña se protege en el servidor; aquí solo se recuerda tu sesión.</p>
+                    <label for="account-username">Usuario</label>
+                    <input id="account-username" class="social-input" type="text" minlength="3" maxlength="20" autocomplete="username" placeholder="Ejemplo: Jhohan_01">
+                    <label for="account-password">Contraseña</label>
+                    <input id="account-password" class="social-input" type="password" minlength="10" maxlength="128" autocomplete="current-password" placeholder="Mínimo 10 caracteres">
+                    <div class="social-actions">
+                        <button id="account-login-btn" class="social-action primary">Iniciar sesión</button>
+                        <button id="account-register-btn" class="social-action">Crear cuenta</button>
+                    </div>
+                    <p id="account-message" class="social-message" aria-live="polite"></p>
+                </div>
+                <div id="signed-in-section" class="hidden">
+                    <div class="account-heading">
+                        <div><span class="social-kicker">Sesión iniciada</span><h2 id="account-name"></h2></div>
+                        <button id="account-logout-btn" class="social-action">Cerrar sesión</button>
+                    </div>
+                    <label for="friend-search-input">Buscar jugador por usuario</label>
+                    <div class="friend-search-row">
+                        <input id="friend-search-input" class="social-input" type="search" maxlength="20" placeholder="Escribe un usuario">
+                        <button id="friend-search-btn" class="social-action primary">Buscar</button>
+                    </div>
+                    <div id="friend-search-results" class="social-list"></div>
+                    <h3>Solicitudes y buzón</h3>
+                    <div id="social-inbox" class="social-list"><p class="social-empty">Cargando…</p></div>
+                    <h3>Tus amigos</h3>
+                    <div id="social-friends" class="social-list"><p class="social-empty">Aún no tienes amigos agregados.</p></div>
+                </div>
+            </section>
+            <div class="menu-footer">
+                <p>⚡ Sin límite de tiempo · Sin advertencias de jaque · Ganas matando al Rey ⚡</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ CREATE ROOM SCREEN ============ -->
+    <div id="create-room-screen" class="screen">
+        <div class="room-container">
+            <button class="back-btn" id="back-btn-create">
+                <span>←</span> Volver
+            </button>
+            <div class="room-card">
+                <h2>Tu Código de Sala</h2>
+                <div id="room-code-display" class="room-code">------</div>
+                <div class="code-actions">
+                    <button id="copy-code-btn" class="copy-btn">
+                        <span class="copy-icon">📋</span>
+                        <span class="copy-text">Copiar Código</span>
+                    </button>
+                    <button id="copy-link-btn" class="copy-btn link-btn">
+                        <span class="copy-icon">🔗</span>
+                        <span class="copy-text">Copiar Enlace Directo</span>
+                    </button>
+                </div>
+                <div class="waiting-section">
+                    <div class="spinner">
+                        <div class="spinner-piece">♛</div>
+                    </div>
+                    <p class="waiting-text">Esperando al oponente...</p>
+                    <p class="waiting-hint">Comparte el código con tu amigo para que se una</p>
+                </div>
+            </div>
+            <div id="connection-error-create" class="error-message hidden"></div>
+        </div>
+    </div>
+
+    <!-- ============ JOIN ROOM SCREEN ============ -->
+    <div id="join-room-screen" class="screen">
+        <div class="room-container">
+            <button class="back-btn" id="back-btn-join">
+                <span>←</span> Volver
+            </button>
+            <div class="room-card">
+                <h2>Unirse a Sala</h2>
+                <p class="join-hint">Ingresa el código que te compartió tu amigo</p>
+                <div class="join-input-group">
+                    <input type="text" id="join-code-input" class="code-input" placeholder="CÓDIGO" maxlength="6" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" inputmode="text" enterkeyhint="go">
+                </div>
+                <button id="join-submit-btn" class="menu-btn primary join-btn">
+                    <span class="btn-icon">🎮</span>
+                    <span class="btn-text">
+                        <span class="btn-title">Unirse a la Partida</span>
+                    </span>
+                </button>
+                <div id="join-loading" class="hidden">
+                    <div class="spinner">
+                        <div class="spinner-piece">♛</div>
+                    </div>
+                    <p class="waiting-text">Conectando...</p>
+                </div>
+            </div>
+            <div id="connection-error-join" class="error-message hidden"></div>
+        </div>
+    </div>
+
+    <!-- ============ GAME SCREEN ============ -->
+    <div id="game-screen" class="screen">
+        <div class="game-layout">
+            <!-- Top Player Info (Opponent) -->
+            <div class="player-bar opponent-bar">
+                <div class="player-info">
+                    <div class="player-avatar opponent-avatar">♚</div>
+                    <div class="player-details">
+                        <span class="player-name" id="opponent-name">Oponente</span>
+                        <span class="player-color" id="opponent-color"></span>
+                    </div>
+                </div>
+                <div id="opponent-captured" class="captured-pieces"></div>
+            </div>
+
+            <!-- Chess Board -->
+            <div class="board-wrapper">
+                <div class="board-container">
+                    <div id="chess-board" class="chess-board"></div>
+                </div>
+            </div>
+
+            <!-- Bottom Player Info (You) -->
+            <div class="player-bar player-bar-bottom">
+                <div class="player-info">
+                    <div class="player-avatar player-avatar-you">♔</div>
+                    <div class="player-details">
+                        <span class="player-name" id="player-name">Tú</span>
+                        <span class="player-color" id="player-color"></span>
+                    </div>
+                </div>
+                <div id="player-captured" class="captured-pieces"></div>
+            </div>
+
+            <!-- Side Panel -->
+            <div class="side-panel">
+                <div id="turn-indicator" class="turn-indicator">
+                    <div class="turn-dot"></div>
+                    <span class="turn-text">Tu turno</span>
+                </div>
+                <div class="move-history">
+                    <h3 class="history-title">♟ Movimientos</h3>
+                    <div id="moves-list" class="moves-list"></div>
+                </div>
+                <button id="resign-btn" class="resign-btn">🏳 Rendirse</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ============ PROMOTION MODAL ============ -->
+    <div id="promotion-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content promotion-content">
+            <h3>Promocionar Peón</h3>
+            <p>Elige la pieza para la promoción</p>
+            <div class="promotion-options" id="promotion-options"></div>
+        </div>
+    </div>
+
+    <!-- ============ GAME OVER MODAL ============ -->
+    <div id="game-over-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content game-over-content">
+            <div id="game-over-icon" class="game-over-icon">👑</div>
+            <h2 id="game-over-title">¡Juego Terminado!</h2>
+            <p id="game-over-message" class="game-over-msg"></p>
+            <p id="rematch-status" class="rematch-status hidden" aria-live="polite"></p>
+            <button id="rematch-btn" class="menu-btn primary">
+                <span class="btn-icon">🔁</span>
+                <span class="btn-text"><span class="btn-title">Volver a jugar</span></span>
+            </button>
+            <button id="back-to-menu-btn" class="menu-btn primary">
+                <span class="btn-icon">🏠</span>
+                <span class="btn-text">
+                    <span class="btn-title">Volver al Menú</span>
+                </span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ============ DISCONNECT MODAL ============ -->
+    <div id="disconnect-modal" class="modal hidden">
+        <div class="modal-overlay"></div>
+        <div class="modal-content">
+            <div class="game-over-icon" id="disconnect-icon">⏳</div>
+            <h2 id="disconnect-title">Oponente Desconectado</h2>
+            <p id="disconnect-message">Tu oponente perdió la conexión. Esperando a que se reincorpore...</p>
+            <div class="spinner" id="disconnect-spinner">
+                <div class="spinner-piece">♛</div>
+            </div>
+            <p class="waiting-hint" id="disconnect-timer">Tiempo de espera: 60s</p>
+            <button id="disconnect-menu-btn" class="menu-btn secondary" style="margin-top: 18px; justify-content: center; width: 100%;">
+                <span class="btn-icon">🏠</span>
+                <span class="btn-text">
+                    <span class="btn-title">Abandonar al Menú</span>
+                </span>
+            </button>
+        </div>
+    </div>
+
+    <!-- ============ NOTIFICATION TOAST ============ -->
+    <div id="toast" class="toast hidden"></div>
+
+    <script src="peerjs.min.js"></script>
+    <script>
+        if (typeof Peer === 'undefined') {
+            document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"><\\/script>');
+        }
+    </script>
+    <script src="pieces.js"></script>
+    <script src="game.js?v=3.1"></script>
+</body>
+</html>

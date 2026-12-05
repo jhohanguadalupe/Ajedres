@@ -1,0 +1,7 @@
+name = "ajedres"
+main = "worker-assets.js"
+compatibility_date = "2026-12-05"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
