@@ -717,6 +717,28 @@ body {
 .social-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .social-row-actions .social-action { padding: 7px 9px; font-size: 0.76rem; }
 .social-empty { padding: 8px 2px; }
+.google-auth-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 15px 0 10px;
+    color: var(--text-muted);
+    font-size: 0.76rem;
+}
+.google-auth-divider::before, .google-auth-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border-panel);
+}
+.google-signin-button { min-height: 40px; }
+.google-link-section {
+    margin: 16px 0;
+    padding: 12px;
+    border: 1px solid var(--border-panel);
+    border-radius: var(--radius-sm);
+    background: rgba(255,255,255,0.025);
+}
 
 @media (max-width: 520px) {
     .friends-menu-btn { top: 56px; right: 10px; max-width: calc(100vw - 20px); }

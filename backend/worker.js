@@ -2,6 +2,7 @@ const SESSION_DAYS = 30;
 // Cloudflare Workers limits PBKDF2 derivations to 100,000 iterations.
 const PASSWORD_ITERATIONS = 100000;
 const APP_ORIGIN = 'https://ajedres.jhohanguadalupe.workers.dev';
+let googleJwkCache = { expiresAt: 0, keys: [] };
 
 function responseJson(data, status = 200, origin = APP_ORIGIN) {
     return new Response(JSON.stringify(data), {
@@ -95,6 +96,64 @@ async function authenticate(request, db) {
     return user;
 }
 
+async function optionalAuthenticate(request, db) {
+    const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '').trim();
+    if (!token) return null;
+    return authenticate(request, db);
+}
+
+async function googleJwks(forceRefresh = false) {
+    if (!forceRefresh && googleJwkCache.expiresAt > Date.now()) return googleJwkCache.keys;
+    const response = await fetch('https://www.googleapis.com/oauth2/v3/certs', { cf: { cacheTtl: 3600, cacheEverything: true } });
+    if (!response.ok) throw fail('No se pudo validar la respuesta de Google. Inténtalo de nuevo.', 502);
+    const data = await response.json();
+    const maxAge = Number(response.headers.get('cache-control')?.match(/max-age=(\d+)/i)?.[1] || 3600);
+    googleJwkCache = { keys: data.keys || [], expiresAt: Date.now() + Math.max(60, maxAge) * 1000 };
+    return googleJwkCache.keys;
+}
+
+async function verifyGoogleCredential(credential, clientId) {
+    if (!clientId) throw fail('El acceso con Google aún no está configurado en el servidor.', 503);
+    const parts = String(credential || '').split('.');
+    if (parts.length !== 3) throw fail('La respuesta de Google no es válida.', 401);
+    let header, claims;
+    try {
+        const decoder = new TextDecoder();
+        header = JSON.parse(decoder.decode(fromBase64Url(parts[0])));
+        claims = JSON.parse(decoder.decode(fromBase64Url(parts[1])));
+    } catch { throw fail('La respuesta de Google no es válida.', 401); }
+    if (header.alg !== 'RS256' || !header.kid) throw fail('La firma de Google no es válida.', 401);
+    let jwk = (await googleJwks()).find(key => key.kid === header.kid);
+    if (!jwk) jwk = (await googleJwks(true)).find(key => key.kid === header.kid);
+    if (!jwk) throw fail('No se pudo verificar la firma de Google.', 401);
+    const publicKey = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+    const validSignature = await crypto.subtle.verify({ name: 'RSASSA-PKCS1-v1_5' }, publicKey, fromBase64Url(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+    const now = Math.floor(Date.now() / 1000);
+    const issuerValid = claims.iss === 'accounts.google.com' || claims.iss === 'https://accounts.google.com';
+    if (!validSignature || claims.aud !== clientId || !issuerValid || !claims.sub || !claims.exp || claims.exp <= now || (claims.iat && claims.iat > now + 60)) {
+        throw fail('No se pudo verificar tu sesión de Google. Vuelve a intentarlo.', 401);
+    }
+    return claims;
+}
+
+function usernameBase(claims) {
+    const source = String(claims.name || claims.email?.split('@')[0] || 'Jugador')
+        .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_]/g, '')
+        .slice(0, 20);
+    return source.length >= 3 ? source : `Jugador${source}`.slice(0, 20);
+}
+
+async function uniqueUsername(db, claims) {
+    const base = usernameBase(claims);
+    for (let attempt = 0; attempt < 8; attempt++) {
+        const suffix = attempt ? `_${randomId(3).slice(0, 4)}` : '';
+        const username = `${base.slice(0, 20 - suffix.length)}${suffix}`;
+        const exists = await db.prepare('SELECT 1 FROM users WHERE username_key = ?').bind(username.toLowerCase()).first();
+        if (!exists) return username;
+    }
+    throw fail('No se pudo crear un nombre de usuario. Vincula Google desde una cuenta existente.', 409);
+}
+
 async function isFriend(db, first, second) {
     const low = first < second ? first : second;
     const high = first < second ? second : first;
@@ -163,6 +222,50 @@ async function route(request, env) {
         return responseJson({ token: session.token, expiresAt: session.expiresAt, user: { id: user.id, username: user.username } }, 200, origin);
     }
 
+    if (path === '/api/google/login' && request.method === 'POST') {
+        const body = await bodyJson(request);
+        const claims = await verifyGoogleCredential(body.credential, env.GOOGLE_CLIENT_ID);
+        const currentUser = await optionalAuthenticate(request, db);
+        const linked = await db.prepare(`SELECT users.id, users.username FROM google_accounts
+            JOIN users ON users.id = google_accounts.user_id WHERE google_accounts.google_sub = ?`)
+            .bind(claims.sub).first();
+
+        if (linked && currentUser && linked.id !== currentUser.id) {
+            throw fail('Este Google ya está vinculado a otra cuenta de Ajedres. Cierra sesión y entra con esa cuenta.', 409);
+        }
+
+        let user = linked;
+        let created = false;
+        let linkedNow = false;
+        if (!user && currentUser) {
+            await db.prepare('INSERT INTO google_accounts (google_sub, user_id) VALUES (?, ?)')
+                .bind(claims.sub, currentUser.id).run();
+            user = currentUser;
+            linkedNow = true;
+        } else if (!user) {
+            const id = crypto.randomUUID();
+            const username = await uniqueUsername(db, claims);
+            const salt = randomId(16);
+            const unusablePasswordHash = await passwordHash(randomId(32), salt);
+            await db.batch([
+                db.prepare('INSERT INTO users (id, username, username_key, password_salt, password_hash) VALUES (?, ?, ?, ?, ?)')
+                    .bind(id, username, username.toLowerCase(), salt, unusablePasswordHash),
+                db.prepare('INSERT INTO google_accounts (google_sub, user_id) VALUES (?, ?)').bind(claims.sub, id)
+            ]);
+            user = { id, username };
+            created = true;
+        }
+
+        const session = await createSession(db, user.id);
+        return responseJson({
+            token: session.token,
+            expiresAt: session.expiresAt,
+            user: { id: user.id, username: user.username, googleLinked: true },
+            created,
+            linked: linkedNow
+        }, created ? 201 : 200, origin);
+    }
+
     const user = await authenticate(request, db);
 
     if (path === '/api/logout' && request.method === 'POST') {
@@ -176,7 +279,8 @@ async function route(request, env) {
             JOIN users ON users.id = CASE WHEN friendships.user_low = ? THEN friendships.user_high ELSE friendships.user_low END
             WHERE friendships.user_low = ? OR friendships.user_high = ? ORDER BY users.username_key`)
             .bind(user.id, user.id, user.id).all();
-        return responseJson({ user: { id: user.id, username: user.username }, friends: friends.results }, 200, origin);
+        const googleAccount = await db.prepare('SELECT 1 FROM google_accounts WHERE user_id = ?').bind(user.id).first();
+        return responseJson({ user: { id: user.id, username: user.username, googleLinked: Boolean(googleAccount) }, friends: friends.results }, 200, origin);
     }
 
     if (path === '/api/users/search' && request.method === 'GET') {

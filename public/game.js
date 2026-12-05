@@ -1225,6 +1225,7 @@ function clearGameSession() {
 // ==================== APP CONTROLLER ====================
 const SOCIAL_API_URL = 'https://ajedres-social-api.jhohanguadalupe.workers.dev';
 const SOCIAL_SESSION_KEY = 'ajedres-social-session-v1';
+const GOOGLE_CLIENT_ID = '679265288349-02rletutud34oq7rq3hfp7m4j8ii4a1k.apps.googleusercontent.com';
 
 class App {
     constructor() {
@@ -1248,6 +1249,7 @@ class App {
         this.socialInboxTimer = null;
         this.socialRefreshBusy = false;
         this.notifiedInviteStatuses = new Set();
+        this.googleButtonsReady = false;
     }
 
     init() {
@@ -1305,6 +1307,64 @@ class App {
         document.getElementById('friend-search-input').addEventListener('keydown', (event) => {
             if (event.key === 'Enter') this.searchSocialUsers();
         });
+        this.initializeGoogleButtons();
+    }
+
+    initializeGoogleButtons() {
+        const render = () => {
+            const identity = window.google?.accounts?.id;
+            if (!identity || this.googleButtonsReady) return false;
+            identity.initialize({
+                client_id: GOOGLE_CLIENT_ID,
+                callback: (response) => this.loginWithGoogle(response.credential),
+                auto_select: false,
+                context: 'signin'
+            });
+            for (const id of ['google-signin-button', 'google-link-button']) {
+                const container = document.getElementById(id);
+                if (!container) continue;
+                identity.renderButton(container, {
+                    type: 'standard',
+                    theme: 'outline',
+                    size: 'large',
+                    text: id === 'google-link-button' ? 'continue_with' : 'signin_with',
+                    shape: 'rectangular',
+                    logo_alignment: 'left',
+                    width: Math.min(320, Math.max(220, Math.floor(container.clientWidth || 280))),
+                    locale: 'es'
+                });
+            }
+            this.googleButtonsReady = true;
+            return true;
+        };
+        if (render()) return;
+        let attempts = 0;
+        const timer = setInterval(() => {
+            attempts++;
+            if (render() || attempts >= 40) clearInterval(timer);
+        }, 250);
+    }
+
+    async loginWithGoogle(credential) {
+        const authMessage = document.getElementById(this.socialSession ? 'google-link-message' : 'google-auth-message');
+        authMessage.textContent = this.socialSession ? 'Vinculando Google…' : 'Conectando con Google…';
+        authMessage.classList.remove('error');
+        try {
+            const result = await this.socialRequest('/api/google/login', { method: 'POST', body: { credential } });
+            this.socialSession = result.token;
+            this.socialProfile = result.user;
+            localStorage.setItem(SOCIAL_SESSION_KEY, result.token);
+            authMessage.textContent = '';
+            this.showSocialMessage('');
+            this.renderSocialAccount();
+            await this.refreshSocialData();
+            if (this.socialInboxTimer) clearInterval(this.socialInboxTimer);
+            this.socialInboxTimer = setInterval(() => this.refreshSocialData(), 6000);
+            showToast(result.linked ? 'Google quedó vinculado a tu cuenta.' : result.created ? 'Cuenta creada con Google.' : `¡Hola, ${result.user.username}!`);
+        } catch (error) {
+            authMessage.textContent = error.message;
+            authMessage.classList.add('error');
+        }
     }
 
     async initializeSocial() {
@@ -1337,6 +1397,8 @@ class App {
             ? `Conectado como ${this.socialProfile.username}`
             : 'Inicia sesión para buscar amigos';
         document.getElementById('account-name').textContent = loggedIn ? `@${this.socialProfile.username}` : '';
+        const googleLinkSection = document.getElementById('google-link-section');
+        if (googleLinkSection) googleLinkSection.classList.toggle('hidden', !loggedIn || Boolean(this.socialProfile.googleLinked));
         this.renderSocialFriends();
     }
 

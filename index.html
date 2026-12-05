@@ -8,7 +8,8 @@
     <meta name="theme-color" content="#ffe600" id="theme-color-meta">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♚</text></svg>">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.2">
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <link rel="stylesheet" href="style.css?v=2.4">
 </head>
 <body class="theme-yellow">
 
@@ -120,12 +121,20 @@
                         <button id="account-login-btn" class="social-action primary">Iniciar sesión</button>
                         <button id="account-register-btn" class="social-action">Crear cuenta</button>
                     </div>
+                    <div class="google-auth-divider"><span>o continúa con Google</span></div>
+                    <div id="google-signin-button" class="google-signin-button"></div>
+                    <p id="google-auth-message" class="social-message" aria-live="polite"></p>
                     <p id="account-message" class="social-message" aria-live="polite"></p>
                 </div>
                 <div id="signed-in-section" class="hidden">
                     <div class="account-heading">
                         <div><span class="social-kicker">Sesión iniciada</span><h2 id="account-name"></h2></div>
                         <button id="account-logout-btn" class="social-action">Cerrar sesión</button>
+                    </div>
+                    <div id="google-link-section" class="google-link-section">
+                        <p class="social-help">También puedes vincular Google a esta cuenta para usarlo al iniciar sesión.</p>
+                        <div id="google-link-button" class="google-signin-button"></div>
+                        <p id="google-link-message" class="social-message" aria-live="polite"></p>
                     </div>
                     <label for="friend-search-input">Buscar jugador por usuario</label>
                     <div class="friend-search-row">
@@ -315,6 +324,6 @@
         }
     </script>
     <script src="pieces.js"></script>
-    <script src="game.js?v=3.1"></script>
+    <script src="game.js?v=3.3"></script>
 </body>
 </html>
