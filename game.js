@@ -1223,6 +1223,9 @@ function clearGameSession() {
 
 
 // ==================== APP CONTROLLER ====================
+const SOCIAL_API_URL = 'https://ajedres-social-api.jhohanguadalupe.workers.dev';
+const SOCIAL_SESSION_KEY = 'ajedres-social-session-v1';
+
 class App {
     constructor() {
         this.engine = new ChessEngine();
@@ -1239,13 +1242,336 @@ class App {
         this.rematchAccepted = false;
         this.opponentRematchAccepted = false;
         this.localRound = 0;
+        this.socialSession = null;
+        this.socialProfile = null;
+        this.socialFriends = [];
+        this.socialInboxTimer = null;
+        this.socialRefreshBusy = false;
+        this.notifiedInviteStatuses = new Set();
     }
 
     init() {
         this.setupMenuListeners();
         this.setupGameListeners();
+        this.setupSocialListeners();
+        this.initializeSocial();
         this.checkActiveSession();
         this.checkUrlForRoom();
+    }
+
+    async socialRequest(path, { method = 'GET', body } = {}) {
+        const headers = { 'content-type': 'application/json' };
+        if (this.socialSession) headers.authorization = `Bearer ${this.socialSession}`;
+        let response;
+        try {
+            response = await fetch(`${SOCIAL_API_URL}${path}`, {
+                method,
+                headers,
+                body: body ? JSON.stringify(body) : undefined,
+                cache: 'no-store'
+            });
+        } catch {
+            if (window.location.protocol === 'file:') {
+                throw new Error('Abriste el archivo directamente desde tu computadora. La cuenta solo funciona desde la página publicada o desde un servidor local.');
+            }
+            throw new Error('No se pudo conectar con el servidor de cuentas. Falta desplegar el Worker social y conectarlo a la base D1 de Cloudflare.');
+        }
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+            if (response.status === 401 && path !== '/api/login' && path !== '/api/register') {
+                this.socialSession = null;
+                this.socialProfile = null;
+                localStorage.removeItem(SOCIAL_SESSION_KEY);
+                this.renderSocialAccount();
+            }
+            throw new Error(data.error || `Error de conexión (${response.status}).`);
+        }
+        return data;
+    }
+
+    setupSocialListeners() {
+        document.getElementById('friends-menu-btn').addEventListener('click', () => {
+            const panel = document.getElementById('social-panel');
+            const opening = panel.classList.contains('hidden');
+            panel.classList.toggle('hidden', !opening);
+            document.getElementById('friends-menu-btn').setAttribute('aria-expanded', String(opening));
+            if (opening && this.socialSession) this.refreshSocialData();
+        });
+
+        document.getElementById('account-login-btn').addEventListener('click', () => this.submitSocialAuth('/api/login'));
+        document.getElementById('account-register-btn').addEventListener('click', () => this.submitSocialAuth('/api/register'));
+        document.getElementById('account-logout-btn').addEventListener('click', () => this.logoutSocialAccount());
+        document.getElementById('friend-search-btn').addEventListener('click', () => this.searchSocialUsers());
+        document.getElementById('friend-search-input').addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') this.searchSocialUsers();
+        });
+    }
+
+    async initializeSocial() {
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && this.socialSession) this.refreshSocialData();
+        });
+        const savedToken = localStorage.getItem(SOCIAL_SESSION_KEY);
+        if (!savedToken) {
+            this.renderSocialAccount();
+            return;
+        }
+        this.socialSession = savedToken;
+        try {
+            const data = await this.socialRequest('/api/me');
+            this.socialProfile = data.user;
+            this.socialFriends = data.friends || [];
+            this.renderSocialAccount();
+            await this.refreshSocialData();
+            this.socialInboxTimer = setInterval(() => this.refreshSocialData(), 6000);
+        } catch (error) {
+            this.showSocialMessage(error.message, true);
+        }
+    }
+
+    renderSocialAccount() {
+        const loggedIn = Boolean(this.socialSession && this.socialProfile);
+        document.getElementById('auth-section').classList.toggle('hidden', loggedIn);
+        document.getElementById('signed-in-section').classList.toggle('hidden', !loggedIn);
+        document.getElementById('account-summary').textContent = loggedIn
+            ? `Conectado como ${this.socialProfile.username}`
+            : 'Inicia sesión para buscar amigos';
+        document.getElementById('account-name').textContent = loggedIn ? `@${this.socialProfile.username}` : '';
+        this.renderSocialFriends();
+    }
+
+    async submitSocialAuth(path) {
+        const button = document.getElementById(path.endsWith('login') ? 'account-login-btn' : 'account-register-btn');
+        const username = document.getElementById('account-username').value.trim();
+        const password = document.getElementById('account-password').value;
+        button.disabled = true;
+        this.showSocialMessage(path.endsWith('login') ? 'Iniciando sesión…' : 'Creando cuenta…');
+        try {
+            const result = await this.socialRequest(path, { method: 'POST', body: { username, password } });
+            this.socialSession = result.token;
+            this.socialProfile = result.user;
+            localStorage.setItem(SOCIAL_SESSION_KEY, result.token);
+            document.getElementById('account-password').value = '';
+            this.showSocialMessage('');
+            this.renderSocialAccount();
+            await this.refreshSocialData();
+            if (this.socialInboxTimer) clearInterval(this.socialInboxTimer);
+            this.socialInboxTimer = setInterval(() => this.refreshSocialData(), 6000);
+            showToast(path.endsWith('login') ? `¡Hola, ${result.user.username}!` : '¡Cuenta creada! Ya puedes buscar amigos.');
+        } catch (error) {
+            this.showSocialMessage(error.message, true);
+        } finally {
+            button.disabled = false;
+        }
+    }
+
+    async logoutSocialAccount() {
+        try { await this.socialRequest('/api/logout', { method: 'POST' }); } catch (error) { console.warn(error); }
+        if (this.socialInboxTimer) clearInterval(this.socialInboxTimer);
+        this.socialInboxTimer = null;
+        this.socialSession = null;
+        this.socialProfile = null;
+        this.socialFriends = [];
+        localStorage.removeItem(SOCIAL_SESSION_KEY);
+        document.getElementById('social-inbox').replaceChildren();
+        document.getElementById('friend-search-results').replaceChildren();
+        document.getElementById('inbox-badge').classList.add('hidden');
+        this.renderSocialAccount();
+        showToast('Sesión cerrada.');
+    }
+
+    showSocialMessage(message, isError = false) {
+        const element = document.getElementById('account-message');
+        element.textContent = message;
+        element.classList.toggle('error', isError);
+    }
+
+    async refreshSocialData() {
+        if (!this.socialSession || this.socialRefreshBusy) return;
+        this.socialRefreshBusy = true;
+        try {
+            const [profile, inbox] = await Promise.all([
+                this.socialRequest('/api/me'),
+                this.socialRequest('/api/inbox')
+            ]);
+            this.socialProfile = profile.user;
+            this.socialFriends = profile.friends || [];
+            this.renderSocialAccount();
+            this.renderSocialInbox(inbox);
+        } catch (error) {
+            console.warn('No se pudo actualizar el buzón social:', error.message);
+        } finally {
+            this.socialRefreshBusy = false;
+        }
+    }
+
+    renderSocialFriends() {
+        const list = document.getElementById('social-friends');
+        if (!list) return;
+        list.replaceChildren();
+        if (!this.socialFriends.length) {
+            const empty = document.createElement('p');
+            empty.className = 'social-empty';
+            empty.textContent = 'Aún no tienes amigos agregados.';
+            list.appendChild(empty);
+            return;
+        }
+        for (const friend of this.socialFriends) {
+            const row = this.createSocialRow(friend.username);
+            const inviteButton = this.createSocialButton('Invitar a jugar', 'primary', () => this.inviteSocialFriend(friend.username));
+            row.actions.appendChild(inviteButton);
+            list.appendChild(row.element);
+        }
+    }
+
+    renderSocialInbox(inbox) {
+        const list = document.getElementById('social-inbox');
+        list.replaceChildren();
+        const count = (inbox.requests || []).length + (inbox.incomingInvites || []).length;
+        const badge = document.getElementById('inbox-badge');
+        badge.textContent = String(count);
+        badge.classList.toggle('hidden', count === 0);
+
+        for (const request of inbox.requests || []) {
+            const row = this.createSocialRow(`@${request.username} quiere ser tu amigo`);
+            row.actions.append(
+                this.createSocialButton('Aceptar', 'primary', () => this.respondFriendRequest(request.id, true)),
+                this.createSocialButton('Rechazar', '', () => this.respondFriendRequest(request.id, false))
+            );
+            list.appendChild(row.element);
+        }
+
+        for (const invite of inbox.incomingInvites || []) {
+            const row = this.createSocialRow(`@${invite.username} te invita a jugar`);
+            row.actions.append(
+                this.createSocialButton('Aceptar y jugar', 'primary', () => this.respondGameInvite(invite.id, true)),
+                this.createSocialButton('Rechazar', '', () => this.respondGameInvite(invite.id, false))
+            );
+            list.appendChild(row.element);
+        }
+
+        for (const invite of inbox.outgoingInvites || []) {
+            const stateText = invite.status === 'accepted' ? `@${invite.username} aceptó; conectando…` : `@${invite.username} rechazó la invitación`;
+            const row = this.createSocialRow(stateText);
+            list.appendChild(row.element);
+            if (!this.notifiedInviteStatuses.has(invite.id)) {
+                this.notifiedInviteStatuses.add(invite.id);
+                if (invite.status === 'accepted') showToast(`${invite.username} aceptó. La partida empezará al conectarse.`);
+            }
+        }
+
+        if (!list.children.length) {
+            const empty = document.createElement('p');
+            empty.className = 'social-empty';
+            empty.textContent = 'Tu buzón está vacío por ahora.';
+            list.appendChild(empty);
+        }
+    }
+
+    createSocialRow(label) {
+        const element = document.createElement('div');
+        element.className = 'social-row';
+        const name = document.createElement('span');
+        name.className = 'social-row-name';
+        name.textContent = label;
+        const actions = document.createElement('div');
+        actions.className = 'social-row-actions';
+        element.append(name, actions);
+        return { element, actions };
+    }
+
+    createSocialButton(label, variant, callback) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `social-action ${variant}`.trim();
+        button.textContent = label;
+        button.addEventListener('click', callback);
+        return button;
+    }
+
+    async searchSocialUsers() {
+        const query = document.getElementById('friend-search-input').value.trim();
+        const results = document.getElementById('friend-search-results');
+        results.replaceChildren();
+        if (query.length < 2) {
+            this.renderSearchMessage('Escribe al menos 2 caracteres.');
+            return;
+        }
+        try {
+            const data = await this.socialRequest(`/api/users/search?q=${encodeURIComponent(query)}`);
+            for (const player of data.users) {
+                const row = this.createSocialRow(`@${player.username}`);
+                row.actions.appendChild(this.createSocialButton('Enviar solicitud', 'primary', async (event) => {
+                    const button = event.currentTarget;
+                    button.disabled = true;
+                    try {
+                        await this.socialRequest('/api/friends/requests', { method: 'POST', body: { username: player.username } });
+                        button.textContent = 'Solicitud enviada';
+                        showToast(`Solicitud enviada a ${player.username}.`);
+                    } catch (error) {
+                        button.disabled = false;
+                        showToast(error.message);
+                    }
+                }));
+                results.appendChild(row.element);
+            }
+            if (!data.users.length) this.renderSearchMessage('No encontramos jugadores con ese usuario.');
+        } catch (error) {
+            this.renderSearchMessage(error.message);
+        }
+    }
+
+    renderSearchMessage(message) {
+        const empty = document.createElement('p');
+        empty.className = 'social-empty';
+        empty.textContent = message;
+        document.getElementById('friend-search-results').appendChild(empty);
+    }
+
+    async respondFriendRequest(requestId, accept) {
+        try {
+            await this.socialRequest('/api/friends/respond', { method: 'POST', body: { requestId, accept } });
+            showToast(accept ? '¡Ahora son amigos!' : 'Solicitud rechazada.');
+            await this.refreshSocialData();
+        } catch (error) { showToast(error.message); }
+    }
+
+    async respondGameInvite(inviteId, accept) {
+        try {
+            const result = await this.socialRequest('/api/invites/respond', { method: 'POST', body: { inviteId, accept } });
+            await this.refreshSocialData();
+            if (!accept || !result.accepted) {
+                showToast('Invitación rechazada.');
+                return;
+            }
+            this.ui.showScreen('join-room-screen');
+            document.getElementById('join-code-input').value = result.roomCode;
+            showToast(`Conectando con ${result.fromUsername}…`);
+            await this.handleJoinRoom(result.roomCode);
+        } catch (error) { showToast(error.message); }
+    }
+
+    async inviteSocialFriend(username) {
+        this.clearErrors();
+        this.isLocalMode = false;
+        this.ui.allowBothColors = false;
+        this.isCreator = true;
+        this.ui.showScreen('create-room-screen');
+        document.getElementById('room-code-display').textContent = '------';
+        document.querySelector('#create-room-screen .waiting-text').textContent = `Preparando una invitación para @${username}…`;
+        try {
+            const roomCode = await this.mp.createRoom();
+            document.getElementById('room-code-display').textContent = roomCode;
+            document.querySelector('#create-room-screen .waiting-text').textContent = `Invitación enviada a @${username}. Esperando que se conecte…`;
+            this.mp.onConnected(() => this.startGame('white'));
+            await this.socialRequest('/api/invites', { method: 'POST', body: { username, roomCode } });
+            showToast(`Invitación enviada a ${username}. Mantén esta página abierta mientras responde.`);
+        } catch (error) {
+            this.mp.destroy();
+            this.ui.showScreen('menu-screen');
+            document.getElementById('social-panel').classList.remove('hidden');
+            showToast(error.message);
+        }
     }
 
     checkActiveSession() {

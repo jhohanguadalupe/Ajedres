@@ -1,0 +1,9 @@
+name = "ajedres-social-api"
+main = "worker.js"
+compatibility_date = "2026-12-05"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ajedres-social"
+database_id = "a5183a2f-4248-4d01-8648-5548cb6588eb"
+migrations_dir = "migrations"

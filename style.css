@@ -634,6 +634,98 @@ body {
     letter-spacing: 1px;
 }
 
+.friends-menu-btn {
+    position: fixed;
+    z-index: 10;
+    top: 16px;
+    right: 78px;
+    width: auto;
+    max-width: calc(100vw - 300px);
+    min-height: 42px;
+    gap: 8px;
+    padding: 8px 13px;
+    overflow: visible;
+    border: 1px solid rgba(var(--accent-rgb), 0.3);
+    border-radius: 999px;
+    background: rgba(12, 13, 18, 0.92);
+    color: var(--text-primary);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(16px);
+}
+.friends-menu-btn:hover { border-color: var(--accent-color); background: rgba(12, 13, 18, 0.98); }
+.friends-menu-btn .btn-icon { width: auto; font-size: 1.05rem; }
+.friends-menu-btn .btn-title { font-size: 0.82rem; letter-spacing: 0; white-space: nowrap; }
+.friends-menu-btn .btn-subtitle { display: none; }
+.inbox-badge {
+    min-width: 20px;
+    padding: 3px 6px;
+    border-radius: 999px;
+    background: var(--gold);
+    color: #10121b;
+    font-size: 0.68rem;
+    font-weight: 800;
+}
+.social-panel {
+    position: fixed;
+    z-index: 11;
+    top: 66px;
+    right: 78px;
+    width: min(390px, calc(100vw - 24px));
+    max-height: calc(100vh - 82px);
+    overflow-y: auto;
+    margin: 0;
+    padding: 22px;
+    text-align: left;
+    border: 1px solid rgba(var(--accent-rgb), 0.25);
+    border-radius: var(--radius-lg);
+    background: rgba(10, 12, 18, 0.92);
+    box-shadow: 0 0 28px rgba(var(--accent-rgb), 0.08);
+    animation: fadeIn 0.25s ease;
+}
+.social-panel h2 { margin-bottom: 6px; font: 700 1.2rem 'Outfit', sans-serif; }
+.social-panel h3 { margin: 18px 0 8px; font: 600 0.95rem 'Outfit', sans-serif; }
+.social-panel label { display: block; margin: 12px 0 6px; color: var(--text-secondary); font-size: 0.82rem; }
+.social-help, .social-empty { color: var(--text-secondary); font-size: 0.84rem; line-height: 1.5; }
+.social-kicker { color: var(--gold); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.1em; }
+.social-input {
+    width: 100%; min-width: 0; padding: 11px 12px; border: 1px solid var(--border-panel);
+    border-radius: var(--radius-sm); outline: none; background: var(--bg-secondary); color: var(--text-primary);
+    font: inherit; font-size: 0.9rem; transition: border-color var(--transition), box-shadow var(--transition);
+}
+.social-input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12); }
+.social-actions, .friend-search-row { display: flex; gap: 8px; margin-top: 12px; }
+.social-action {
+    padding: 9px 12px; border: 1px solid var(--border-panel); border-radius: var(--radius-sm);
+    background: var(--bg-card); color: var(--text-primary); font: 600 0.82rem 'Outfit', sans-serif;
+    cursor: pointer; transition: var(--transition); white-space: nowrap;
+}
+.social-action:hover { border-color: var(--gold); color: var(--gold); }
+.social-action.primary { background: var(--gold); border-color: var(--gold); color: #111; }
+.social-action.primary:hover { filter: brightness(1.08); color: #111; }
+.social-action:disabled { opacity: 0.55; cursor: wait; }
+.social-message { min-height: 1.2em; margin-top: 8px; color: var(--gold); font-size: 0.82rem; }
+.social-message.error { color: var(--error); }
+.account-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.account-heading h2 { margin: 2px 0 0; }
+.friend-search-row .social-input { flex: 1; }
+.social-list { display: grid; gap: 7px; }
+.social-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0;
+    padding: 10px 12px; border: 1px solid var(--border-panel); border-radius: var(--radius-sm); background: rgba(255,255,255,0.025);
+}
+.social-row-name { overflow-wrap: anywhere; font-size: 0.86rem; font-weight: 600; }
+.social-row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.social-row-actions .social-action { padding: 7px 9px; font-size: 0.76rem; }
+.social-empty { padding: 8px 2px; }
+
+@media (max-width: 520px) {
+    .friends-menu-btn { top: 56px; right: 10px; max-width: calc(100vw - 20px); }
+    .social-panel { top: 106px; right: 10px; width: calc(100vw - 20px); max-height: calc(100vh - 120px); padding: 16px; }
+    .social-actions { flex-direction: column; }
+    .social-row { align-items: flex-start; flex-direction: column; }
+    .social-row-actions { justify-content: flex-start; }
+}
+
 /* ============ ROOM SCREENS ============ */
 .room-container {
     text-align: center;

@@ -8,7 +8,7 @@
     <meta name="theme-color" content="#ffe600" id="theme-color-meta">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♚</text></svg>">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css?v=2.0">
+    <link rel="stylesheet" href="style.css?v=2.2">
 </head>
 <body class="theme-yellow">
 
@@ -100,6 +100,45 @@
                     </span>
                 </button>
             </div>
+            <button id="friends-menu-btn" class="menu-btn friends-menu-btn" aria-expanded="false" aria-controls="social-panel">
+                <span class="btn-icon">👥</span>
+                <span class="btn-text">
+                    <span class="btn-title">Amigos e invitaciones</span>
+                    <span class="btn-subtitle" id="account-summary">Inicia sesión para buscar amigos</span>
+                </span>
+                <span class="inbox-badge hidden" id="inbox-badge" aria-label="Notificaciones pendientes">0</span>
+            </button>
+            <section id="social-panel" class="social-panel hidden" aria-label="Cuenta y amigos">
+                <div id="auth-section">
+                    <h2>Tu cuenta</h2>
+                    <p class="social-help">Crea una cuenta o inicia sesión para agregar amigos y recibir invitaciones. La contraseña se protege en el servidor; aquí solo se recuerda tu sesión.</p>
+                    <label for="account-username">Usuario</label>
+                    <input id="account-username" class="social-input" type="text" minlength="3" maxlength="20" autocomplete="username" placeholder="Ejemplo: Jhohan_01">
+                    <label for="account-password">Contraseña</label>
+                    <input id="account-password" class="social-input" type="password" minlength="10" maxlength="128" autocomplete="current-password" placeholder="Mínimo 10 caracteres">
+                    <div class="social-actions">
+                        <button id="account-login-btn" class="social-action primary">Iniciar sesión</button>
+                        <button id="account-register-btn" class="social-action">Crear cuenta</button>
+                    </div>
+                    <p id="account-message" class="social-message" aria-live="polite"></p>
+                </div>
+                <div id="signed-in-section" class="hidden">
+                    <div class="account-heading">
+                        <div><span class="social-kicker">Sesión iniciada</span><h2 id="account-name"></h2></div>
+                        <button id="account-logout-btn" class="social-action">Cerrar sesión</button>
+                    </div>
+                    <label for="friend-search-input">Buscar jugador por usuario</label>
+                    <div class="friend-search-row">
+                        <input id="friend-search-input" class="social-input" type="search" maxlength="20" placeholder="Escribe un usuario">
+                        <button id="friend-search-btn" class="social-action primary">Buscar</button>
+                    </div>
+                    <div id="friend-search-results" class="social-list"></div>
+                    <h3>Solicitudes y buzón</h3>
+                    <div id="social-inbox" class="social-list"><p class="social-empty">Cargando…</p></div>
+                    <h3>Tus amigos</h3>
+                    <div id="social-friends" class="social-list"><p class="social-empty">Aún no tienes amigos agregados.</p></div>
+                </div>
+            </section>
             <div class="menu-footer">
                 <p>⚡ Sin límite de tiempo · Sin advertencias de jaque · Ganas matando al Rey ⚡</p>
             </div>
