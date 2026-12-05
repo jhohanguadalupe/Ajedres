@@ -647,6 +647,11 @@ class ChessUI {
         const title = document.getElementById('game-over-title');
         const message = document.getElementById('game-over-message');
         const icon = document.getElementById('game-over-icon');
+        const rematchButton = document.getElementById('rematch-btn');
+        const rematchStatus = document.getElementById('rematch-status');
+        rematchButton.disabled = false;
+        rematchStatus.classList.add('hidden');
+        rematchStatus.textContent = '';
 
         if (isLocalMode) {
             icon.textContent = '👑';
@@ -1230,6 +1235,10 @@ class App {
         this.gameActive = false;
         this.pendingPromotion = null;
         this.guestProbeInterval = null;
+        this.rematchRound = 0;
+        this.rematchAccepted = false;
+        this.opponentRematchAccepted = false;
+        this.localRound = 0;
     }
 
     init() {
@@ -1425,6 +1434,10 @@ class App {
         // Back to menu from modals
         document.getElementById('back-to-menu-btn').addEventListener('click', () => {
             this.backToMenu();
+        });
+
+        document.getElementById('rematch-btn').addEventListener('click', () => {
+            this.requestRematch();
         });
 
         document.getElementById('disconnect-menu-btn').addEventListener('click', () => {
@@ -1630,18 +1643,24 @@ class App {
     }
 
     startLocalGame() {
+        this.localRound = 1;
+        this.beginLocalGame('white');
+    }
+
+    beginLocalGame(firstColor) {
         this.isLocalMode = true;
         this.ui.allowBothColors = true;
-        this.playerColor = 'white';
+        this.playerColor = firstColor;
         this.engine.reset();
         this.gameActive = true;
         this.pendingPromotion = null;
         this.stopGuestProbe();
         clearGameSession();
+        this.ui.hideModals();
 
-        this.ui.setPlayerColor('white');
-        document.getElementById('opponent-name').textContent = 'Negras (Jugador 2)';
-        document.getElementById('player-name').textContent = 'Blancas (Jugador 1)';
+        this.ui.setPlayerColor(firstColor);
+        document.getElementById('opponent-name').textContent = `${firstColor === 'white' ? 'Negras' : 'Blancas'} (Jugador 2)`;
+        document.getElementById('player-name').textContent = `${firstColor === 'white' ? 'Blancas' : 'Negras'} (Jugador 1)`;
 
         this.ui.clearSelection();
         this.ui.showScreen('game-screen');
@@ -1650,10 +1669,11 @@ class App {
         this.ui.updateCapturedPieces(this.engine);
 
         document.getElementById('moves-list').innerHTML = '';
-        showToast('⚔️ ¡Partida local iniciada! Juegan 2 personas en este mismo equipo.');
+        showToast(`⚔️ ¡Partida local iniciada! Empieza ${firstColor === 'white' ? 'Jugador 1' : 'Jugador 2'}.`);
     }
 
     startGame(color) {
+        if (this.rematchRound === 0) this.rematchRound = 1;
         this.isLocalMode = false;
         this.ui.allowBothColors = false;
         this.playerColor = color;
@@ -1662,6 +1682,7 @@ class App {
         this.pendingPromotion = null;
         this.stopGuestProbe();
 
+        this.ui.hideModals();
         this.ui.hideDisconnectModal();
         this.ui.setPlayerColor(color);
         this.ui.clearSelection();
@@ -1771,7 +1792,19 @@ class App {
     handleRemoteData(data) {
         if (!data) return;
 
-        if (data.type === 'move') {
+        if (data.type === 'rematch-accept') {
+            if (data.round !== this.rematchRound) return;
+            this.opponentRematchAccepted = true;
+            this.updateRematchStatus();
+            this.tryStartRematch();
+        } else if (data.type === 'rematch-start') {
+            if (this.isCreator || !Number.isInteger(data.round) || data.round <= this.rematchRound) return;
+            this.rematchRound = data.round;
+            const hostColor = data.round % 2 === 1 ? 'white' : 'black';
+            this.rematchAccepted = false;
+            this.opponentRematchAccepted = false;
+            this.startGame(hostColor === 'white' ? 'black' : 'white');
+        } else if (data.type === 'move') {
             this.handleRemoteMove(data);
         } else if (data.type === 'resign') {
             this.gameActive = false;
@@ -1812,6 +1845,46 @@ class App {
                 engineState: this.engine.getState()
             });
         }
+    }
+
+    requestRematch() {
+        if (this.isLocalMode) {
+            this.localRound++;
+            const firstColor = this.localRound % 2 === 1 ? 'white' : 'black';
+            this.beginLocalGame(firstColor);
+            return;
+        }
+
+        if (!this.mp.conn || !this.mp.conn.open) {
+            showToast('No hay conexión con el otro jugador para iniciar la revancha.');
+            return;
+        }
+
+        this.rematchAccepted = true;
+        document.getElementById('rematch-btn').disabled = true;
+        this.updateRematchStatus();
+        this.mp.send({ type: 'rematch-accept', round: this.rematchRound });
+        this.tryStartRematch();
+    }
+
+    updateRematchStatus() {
+        const status = document.getElementById('rematch-status');
+        if (!status) return;
+        status.textContent = this.opponentRematchAccepted
+            ? '¡Ambos aceptaron! Preparando la revancha…'
+            : 'Esperando a que el otro jugador acepte…';
+        status.classList.remove('hidden');
+    }
+
+    tryStartRematch() {
+        if (!this.isCreator || !this.rematchAccepted || !this.opponentRematchAccepted) return;
+        const nextRound = this.rematchRound + 1;
+        this.rematchRound = nextRound;
+        const hostColor = nextRound % 2 === 1 ? 'white' : 'black';
+        this.rematchAccepted = false;
+        this.opponentRematchAccepted = false;
+        this.mp.send({ type: 'rematch-start', round: nextRound });
+        this.startGame(hostColor);
     }
 
     handleRemoteMove(data) {

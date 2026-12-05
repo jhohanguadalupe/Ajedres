@@ -1437,6 +1437,12 @@ body {
     width: 100%;
 }
 
+.game-over-content .rematch-status {
+    margin: 12px 0 0;
+    color: var(--gold);
+    font-size: 0.95rem;
+}
+
 /* ============ TOAST ============ */
 .toast {
     position: fixed;
