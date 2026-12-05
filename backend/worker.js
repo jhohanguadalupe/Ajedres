@@ -1,5 +1,6 @@
 const SESSION_DAYS = 30;
-const PASSWORD_ITERATIONS = 210000;
+// Cloudflare Workers limits PBKDF2 derivations to 100,000 iterations.
+const PASSWORD_ITERATIONS = 100000;
 const APP_ORIGIN = 'https://ajedres.jhohanguadalupe.workers.dev';
 
 function responseJson(data, status = 200, origin = APP_ORIGIN) {
