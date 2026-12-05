@@ -5,14 +5,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ajedrez del Papi Jhohan</title>
     <meta name="description" content="Juega ajedrez online con tus amigos - Ajedrez del Papi Jhohan">
+    <meta name="theme-color" content="#ffe600" id="theme-color-meta">
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♚</text></svg>">
-    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700;900&family=Playfair+Display:wght@400;700;900&family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="style.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css?v=2.0">
 </head>
-<body>
+<body class="theme-yellow">
 
     <!-- ============ PARTICLES BACKGROUND ============ -->
     <div id="particles-bg"></div>
+
+    <!-- Selector de color estilo página principal -->
+    <div class="chess-theme-bar" aria-label="Elegir color del tema">
+        <span class="chess-theme-label"><span aria-hidden="true">🎨</span> TEMA</span>
+        <div class="chess-theme-dots">
+            <button class="chess-theme-dot theme-dot-cyan" data-theme="theme-cyan" aria-label="Tema celeste" title="Celeste"></button>
+            <button class="chess-theme-dot theme-dot-purple" data-theme="theme-purple" aria-label="Tema violeta" title="Violeta"></button>
+            <button class="chess-theme-dot theme-dot-pink" data-theme="theme-pink" aria-label="Tema fucsia" title="Fucsia"></button>
+            <button class="chess-theme-dot theme-dot-green" data-theme="theme-green" aria-label="Tema verde" title="Verde"></button>
+            <button class="chess-theme-dot theme-dot-yellow" data-theme="theme-yellow" aria-label="Tema amarillo" title="Amarillo"></button>
+            <button class="chess-theme-dot theme-dot-red" data-theme="theme-red" aria-label="Tema rojo" title="Rojo"></button>
+            <button class="chess-theme-dot theme-dot-blue" data-theme="theme-blue" aria-label="Tema azul" title="Azul"></button>
+            <button class="chess-theme-dot theme-dot-orange" data-theme="theme-orange" aria-label="Tema naranja" title="Naranja"></button>
+        </div>
+    </div>
 
     <!-- Sound Toggle Button -->
     <button id="sound-toggle-btn" class="sound-btn" title="Activar/Desactivar Sonido">
@@ -255,6 +271,6 @@
         }
     </script>
     <script src="pieces.js"></script>
-    <script src="game.js"></script>
+    <script src="game.js?v=2.0"></script>
 </body>
 </html>

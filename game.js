@@ -1896,6 +1896,48 @@ class App {
 
 // ==================== INITIALIZATION ====================
 document.addEventListener('DOMContentLoaded', () => {
+    const availableThemes = [
+        'theme-cyan', 'theme-purple', 'theme-pink', 'theme-green',
+        'theme-yellow', 'theme-red', 'theme-blue', 'theme-orange'
+    ];
+    const themeDots = document.querySelectorAll('.chess-theme-dot');
+    const themeMeta = document.getElementById('theme-color-meta');
+    let savedTheme = 'theme-yellow';
+    try {
+        const storedTheme = localStorage.getItem('jhohan_selected_theme');
+        if (availableThemes.includes(storedTheme)) savedTheme = storedTheme;
+    } catch (error) {
+        // El selector sigue funcionando aunque el navegador bloquee localStorage.
+    }
+
+    const applyTheme = theme => {
+        if (!availableThemes.includes(theme)) return;
+        document.body.classList.remove(...availableThemes);
+        document.body.classList.add(theme);
+        themeDots.forEach(dot => {
+            const isActive = dot.dataset.theme === theme;
+            dot.classList.toggle('active', isActive);
+            dot.setAttribute('aria-pressed', String(isActive));
+        });
+        if (themeMeta) {
+            const themeColors = {
+                'theme-cyan': '#00f2fe', 'theme-purple': '#9d4edd',
+                'theme-pink': '#f72585', 'theme-green': '#39ff14',
+                'theme-yellow': '#ffe600', 'theme-red': '#ff003c',
+                'theme-blue': '#3a86ff', 'theme-orange': '#ff6b00'
+            };
+            themeMeta.setAttribute('content', themeColors[theme]);
+        }
+        try {
+            localStorage.setItem('jhohan_selected_theme', theme);
+        } catch (error) {
+            // No hace falta guardar la preferencia para que el cambio visual funcione.
+        }
+    };
+
+    applyTheme(savedTheme);
+    themeDots.forEach(dot => dot.addEventListener('click', () => applyTheme(dot.dataset.theme)));
+
     const app = new App();
     app.init();
 });
